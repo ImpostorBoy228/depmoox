@@ -12,6 +12,8 @@ FSRCS := src/string.f90
 OBJS := $(patsubst %.c,build/%.o,$(SRCS)) $(patsubst %.f90,build/%.o,$(FSRCS))
 DEPS := $(OBJS:.o=.d)
 
+TEST_BINS := build/tests/test_common build/tests/test_string
+
 NUTS:
 	$(MAKE) -B all
 
@@ -31,6 +33,17 @@ build/%.o: %.f90
 build:
 	mkdir -p $@
 
+tests: $(TEST_BINS)
+	@for t in $(TEST_BINS); do echo "== $$t"; $$t; done
+
+build/tests/test_common: tests/test_common.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Isrc -o $@ $< -lm
+
+build/tests/test_string: tests/test_string.c build/src/string.o
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Isrc -o $@ $^ $(FLIBS) -lm
+
 run: $(TARGET)
 	./$(TARGET)
 
@@ -42,4 +55,4 @@ clean:
 
 -include $(DEPS)
 
-.PHONY: all run compdb clean NUTS
+.PHONY: all run compdb clean NUTS tests
