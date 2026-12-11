@@ -1,0 +1,12 @@
+[
+    {
+        "command": "cc -c -O2 -DNDEBUG -std=c23 -Wall -Wextra -Iinclude -o build/main.o src/main.c",
+        "directory": "/home/impostorboy/projects/depmoox",
+        "file": "/home/impostorboy/projects/depmoox/src/main.c"
+    },
+    {
+        "command": "cc -c -O2 -DNDEBUG -std=c23 -Wall -Wextra -Iinclude -o build/glad.o src/glad.c",
+        "directory": "/home/impostorboy/projects/depmoox",
+        "file": "/home/impostorboy/projects/depmoox/src/glad.c"
+    }
+]
