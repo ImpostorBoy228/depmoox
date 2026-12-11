@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern double Fstring_get_cordinates(double l, double x0);
+
 GLuint compile_shader(GLenum type, const char* src) {
     GLuint shader = glCreateShader(type);
     glShaderSource(shader, 1, &src, NULL);
