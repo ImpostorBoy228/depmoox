@@ -1,4 +1,9 @@
+#include "common.h"
 #include "rend.h"
+
+const int POINTS = 100;
+const int WIDTH = 800;
+const int HEIGHT = 600;
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
     (void)window; // shut up the compiler
@@ -11,9 +16,8 @@ int main(void) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    glfwWindowHint(GLFW_SAMPLES, 8);  // MSAA 8x
 
-    GLFWwindow* window = glfwCreateWindow(800, 600, "fuck you", NULL, NULL);
+    GLFWwindow* window = glfwCreateWindow(WIDTH, HEIGHT, "fuck you", NULL, NULL);
     if (!window) {
         glfwTerminate();
         return -1;
@@ -25,7 +29,6 @@ int main(void) {
         fprintf(stderr, "Failed to initialize GLAD\n");
         return -1;
     }
-    glEnable(GL_MULTISAMPLE);
 
     GLuint program = create_program_from_files("src/shaders/vertex.glsl", "src/shaders/fragment.glsl");
     if (!program) {
@@ -39,10 +42,22 @@ int main(void) {
     glUseProgram(program);
     glUniformMatrix4fv(projLoc, 1, GL_FALSE, proj);
 
-    float verts[] = {
-        100.0f, 100.0f,
-        700.0f, 300.0f,
-    };
+    // physical string parameters
+    const double L  = 1.0;  // string length
+    const double c  = 20.0;  // wave speed
+    const double x0 = 0.3;  // pluck position
+    const double h  = 0.5;  // pluck height
+    const int    n  = 16;   // number of modes
+    const double damping = 0.4; // decay rate
+
+    float verts[2 * POINTS];
+
+    for (int u = 0; u<2 * POINTS; u = u+2) {
+        int i = u / 2;
+        verts[u] = (float)((double)i * WIDTH / (double)(POINTS - 1));
+        verts[u+1] = (float)(HEIGHT / 2.0);
+    }
+
     int vert_count = (int)(sizeof(verts) / sizeof(verts[0]) / 2);
 
     GLuint vao, vbo;
@@ -50,7 +65,7 @@ int main(void) {
     glGenBuffers(1, &vbo);
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, sizeof verts, verts, GL_STATIC_DRAW);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
     glEnableVertexAttribArray(0);
 
@@ -58,9 +73,22 @@ int main(void) {
         if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
             glfwSetWindowShouldClose(window, GLFW_TRUE);
         }
-
         glClearColor(0.0, 0.0f, 0.0f, 0.0f);
         glClear(GL_COLOR_BUFFER_BIT);
+
+        double t = glfwGetTime();
+
+        for (int u = 0; u<2 * POINTS; u = u+2) {
+            int i = u / 2;
+            double x = L * (double)i / (double)(POINTS - 1);
+
+            // window coords: x across the width, y around the middle (y grows downwards)
+            verts[u] = (float)((double)i * WIDTH / (double)(POINTS - 1));
+            verts[u+1] = (float)(HEIGHT / 2.0 - Fstring_gety_damped(x, t, L, c, x0, h, n, damping) * 50.0);
+        }
+
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof verts, verts);
 
         glUseProgram(program);
         glBindVertexArray(vao);

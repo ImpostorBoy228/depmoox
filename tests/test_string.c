@@ -27,12 +27,12 @@ static double reference(double x, double t, double L, double c, double x0, doubl
 }
 
 static void test_zero_modes(void) {
-    CHECK_NEAR(Fstring_get_cordinates(0.1, 0.0, 1.0, 2.0, 0.3, 0.1, 0), 0.0, 1e-12);
+    CHECK_NEAR(Fstring_gety(0.1, 0.0, 1.0, 2.0, 0.3, 0.1, 0), 0.0, 1e-12);
 }
 
 static void test_fixed_ends(void) {
-    CHECK_NEAR(Fstring_get_cordinates(0.0, 0.5, 1.0, 2.0, 0.3, 0.1, 10), 0.0, 1e-12);
-    CHECK_NEAR(Fstring_get_cordinates(1.0, 0.5, 1.0, 2.0, 0.3, 0.1, 10), 0.0, 1e-12);
+    CHECK_NEAR(Fstring_gety(0.0, 0.5, 1.0, 2.0, 0.3, 0.1, 10), 0.0, 1e-12);
+    CHECK_NEAR(Fstring_gety(1.0, 0.5, 1.0, 2.0, 0.3, 0.1, 10), 0.0, 1e-12);
 }
 
 static void test_matches_reference(void) {
@@ -43,7 +43,7 @@ static void test_matches_reference(void) {
     for (int n = 1; n <= 5; n++) {
         for (size_t i = 0; i < sizeof(xs) / sizeof(xs[0]); i++) {
             for (size_t j = 0; j < sizeof(ts) / sizeof(ts[0]); j++) {
-                double got = Fstring_get_cordinates(xs[i], ts[j], L, c, x0, h, n);
+                double got = Fstring_gety(xs[i], ts[j], L, c, x0, h, n);
                 double want = reference(xs[i], ts[j], L, c, x0, h, n);
                 CHECK_NEAR(got, want, 1e-12);
             }
@@ -55,9 +55,9 @@ static void test_initial_shape(void) {
     const double L = 1.0, c = 2.0, x0 = 0.3, h = 0.1;
     const int n = 1000;
 
-    CHECK_NEAR(Fstring_get_cordinates(x0, 0.0, L, c, x0, h, n), h, 1e-3);
-    CHECK_NEAR(Fstring_get_cordinates(0.7, 0.0, L, c, x0, h, n), h * (L - 0.7) / (L - x0), 1e-3);
-    CHECK_NEAR(Fstring_get_cordinates(0.1, 0.0, L, c, x0, h, n), h * 0.1 / x0, 1e-3);
+    CHECK_NEAR(Fstring_gety(x0, 0.0, L, c, x0, h, n), h, 1e-3);
+    CHECK_NEAR(Fstring_gety(0.7, 0.0, L, c, x0, h, n), h * (L - 0.7) / (L - x0), 1e-3);
+    CHECK_NEAR(Fstring_gety(0.1, 0.0, L, c, x0, h, n), h * 0.1 / x0, 1e-3);
 }
 
 int main(void) {

@@ -4,7 +4,7 @@ module string
     implicit none
     real(dp), parameter :: PI = 3.14159265358979323846264338327950288_dp
   contains
-    function Fstring_get_cordinates(x,t,L,c,x0,h,n) bind(c, name="Fstring_get_cordinates") result(res)
+    function Fstring_gety(x,t,L,c,x0,h,n) bind(c, name="Fstring_gety") result(res)
         real(c_double), intent(in), value :: x,t,L,c,x0,h
         integer(c_int), intent(in), value :: n
         real(c_double) :: res
@@ -18,5 +18,13 @@ module string
             omega = u * PI * c / L
             res = res + A * sin(u * PI * x / L) * cos(omega * t)
         end do
-    end function Fstring_get_cordinates
+    end function Fstring_gety
+
+    function Fstring_gety_damped(x,t,L,c,x0,h,n,d) bind(c, name="Fstring_gety_damped") result(res)
+        real(c_double), intent(in), value :: x,t,L,c,x0,h,d
+        integer(c_int), intent(in), value :: n
+        real(c_double) :: res
+
+        res = Fstring_gety(x,t,L,c,x0,h,n) * exp(-d * t)
+    end function Fstring_gety_damped
 end module string

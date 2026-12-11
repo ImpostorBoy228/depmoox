@@ -48,7 +48,7 @@ run: $(TARGET)
 	./$(TARGET)
 
 compdb:
-	intercept-build --cdb compile_commands.json $(MAKE) -B $(OBJS)
+	intercept-build --cdb compile_commands.json $(MAKE) -B $(OBJS) $(TEST_BINS)
 
 clean:
 	rm -rf build $(TARGET)

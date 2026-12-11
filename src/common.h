@@ -4,7 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern double Fstring_get_cordinates(double x, double t, double L, double c, double x0, double h, int n);
+extern double Fstring_gety(double x, double t, double L, double c, double x0, double h, int n);
+extern double Fstring_gety_damped(double x, double t, double L, double c, double x0, double h, int n, double d);
 
 char* read_file(const char* path) {
     FILE* f = fopen(path, "rb");
