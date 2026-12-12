@@ -1,5 +1,5 @@
 CC ?= cc
-CFLAGS ?= -O2 -DNDEBUG
+CFLAGS ?= -O2 -DNDEBUG -march=native
 CFLAGS += -std=c23 -Wall -Wextra -Iinclude
 FC := gfortran
 FFLAGS ?= -O2 -Wall

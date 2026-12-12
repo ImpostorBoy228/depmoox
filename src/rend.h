@@ -16,6 +16,7 @@ GLuint compile_shader(GLenum type, const char* src) {
         char log[1024];
         glGetShaderInfoLog(shader, sizeof(log), NULL, log);
         fprintf(stderr, "Shader compile error:\n%s\n", log);
+        glDeleteShader(shader);
         return 0;
     }
     return shader;
