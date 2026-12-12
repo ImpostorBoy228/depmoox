@@ -1,3 +1,4 @@
 depmoox
-build
-.cache
+build/
+.cache/
+*.wav
