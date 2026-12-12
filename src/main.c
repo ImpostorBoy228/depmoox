@@ -31,7 +31,7 @@ static const struct StringParams VISUAL_PARAMS = {
 };
 
 int main(void) {
-    printf("%d", synth("idk.wav"));
+    printf("%d\n", synth("idk.wav"));
     if (!glfwInit()) return -1;
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
