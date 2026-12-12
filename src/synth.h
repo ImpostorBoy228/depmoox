@@ -65,14 +65,16 @@ static inline int synth(const char* filepath) {
     const int sample_rate = 48000; // Hz
     const size_t pcm_size = (size_t)duration * (size_t)sample_rate;
 
-    double *buf = (double *)malloc(pcm_size * sizeof(double));
+    double *buf = (double *)calloc(pcm_size, sizeof(*buf));
     if (!buf) return -1;
 
-    for (size_t i = 0; i < pcm_size; ++i) {
-        double t = (double)i / (double)sample_rate; // s
-        buf[i] = Fstring(t, &strings[4]);
+    for (size_t o = 0; o < 6; ++o) {
+        size_t start = o * 10000;
+        for (size_t i = start; i < pcm_size; ++i) {
+            double t = (double)(i - start) / (double)sample_rate; // s
+            buf[i] += Fstring(t, &strings[o]);
+        }
     }
-
     // Pickup responds to string velocity, not displacement.
     for (size_t i = pcm_size - 1; i > 0; --i) {
         buf[i] = (buf[i] - buf[i - 1]) * (double)sample_rate;
@@ -85,7 +87,7 @@ static inline int synth(const char* filepath) {
         if (a > peak) peak = a;
     }
 
-    int16_t *pcm = (int16_t *)malloc(pcm_size * sizeof(int16_t));
+    int16_t *pcm = (int16_t *)malloc(pcm_size * sizeof(*pcm));
     if (!pcm) { free(buf); return -1; }
     double gain = (peak > 1e-12) ? 0.95 / peak : 0.0;
     for (size_t i = 0; i < pcm_size; ++i) {

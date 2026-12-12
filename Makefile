@@ -14,6 +14,15 @@ DEPS := $(OBJS:.o=.d)
 
 TEST_BINS := build/tests/test_common build/tests/test_string
 
+SON_DIR := submodules/son
+SONC := $(SON_DIR)/SonCompiler
+
+sonc:
+	$(MAKE) -C $(SON_DIR)
+
+soneval: sonc
+	$(SONC) instruments.son SONEVAL.md
+
 NUTS:
 	$(MAKE) -B all
 
@@ -55,4 +64,4 @@ clean:
 
 -include $(DEPS)
 
-.PHONY: all run compdb clean NUTS tests
+.PHONY: all run compdb clean NUTS tests sonc soneval
