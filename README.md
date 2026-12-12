@@ -1,2 +1,2 @@
 ![](assets/shot-1797041509.png)
-<audio controls src="assets/idk.wav"></audio>
+[idk.mp3](https://github.com/user-attachments/files/36249920/idk.mp3)
