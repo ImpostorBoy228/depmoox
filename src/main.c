@@ -17,6 +17,19 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
     glViewport(0, 0, width, height);
 }
 
+// Visualization-only parameters. Kept separate from the audio DEFAULT in synth.h.
+// Uses a slow wave speed and few modes to avoid temporal aliasing at 60 FPS.
+static const struct StringParams VISUAL_PARAMS = {
+    .L        = 1.0,   // string length (m)
+    .c        = 1.0,   // wave speed sqrt(T/mu) (m/s), slow for visible animation
+    .x0       = 0.3,   // pluck position from bridge (m)
+    .h        = 0.5,   // initial pluck displacement (m, visual scale)
+    .n        = 4,     // number of vibration modes (low to avoid aliasing at 60 FPS)
+    .damping  = 0.4,   // per-mode decay rate (1/s)
+    .p_exp    = 0.7,   // damping exponent for mode dependence (dimensionless)
+    .x_pickup = 0.0,   // evaluation position from bridge (m), set per vertex
+};
+
 int main(void) {
     printf("%d", synth("idk.wav"));
     if (!glfwInit()) return -1;
@@ -56,21 +69,12 @@ int main(void) {
     glUseProgram(program);
     glUniformMatrix4fv(projLoc, 1, GL_FALSE, proj);
 
-    // physical string parameters
-    const double L = 1.0; // string length
-    const double c = 20.0; // distance to pickup
-    const double x0 = 0.3; // pluck position
-    const double h = 0.5; // pluck height
-    const int n = 4; // number of modes
-    const double damping = 0.4; // decay rate
-    const double p_exp = 0.7; // exponential parameter for attenuation
-
     float verts[2 * POINTS];
 
-    for (int u = 0; u<2 * POINTS; u = u+2) {
+    for (int u = 0; u < 2 * POINTS; u = u + 2) {
         int i = u / 2;
         verts[u] = (float)((double)i * g_fb_width / (double)(POINTS - 1));
-        verts[u+1] = (float)(g_fb_height / 2.0);
+        verts[u + 1] = (float)(g_fb_height / 2.0);
     }
 
     int vert_count = (int)(sizeof(verts) / sizeof(verts[0]) / 2);
@@ -107,15 +111,16 @@ int main(void) {
         glClearColor(0.0, 0.0f, 0.0f, 0.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        double t = glfwGetTime();
+        double t = glfwGetTime(); // s
 
-        for (int u = 0; u<2 * POINTS; u = u+2) {
+        for (int u = 0; u < 2 * POINTS; u = u + 2) {
             int i = u / 2;
-            double x = L * (double)i / (double)(POINTS - 1);
+            struct StringParams p = VISUAL_PARAMS;
+            p.x_pickup = p.L * (double)i / (double)(POINTS - 1); // m, evaluation point along string
 
             // window coords: x across the width, y around the middle (y grows downwards)
             verts[u] = (float)((double)i * proj_width / (double)(POINTS - 1));
-            verts[u+1] = (float)(proj_height / 2.0 - Fstring(x, t, L, c, x0, h, n, damping, p_exp) * 50.0);
+            verts[u + 1] = (float)(proj_height / 2.0 - Fstring(t, &p) * 50.0);
         }
 
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
