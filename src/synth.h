@@ -69,10 +69,13 @@ static inline int synth(const char* filepath) {
     if (!buf) return -1;
 
     for (size_t o = 0; o < 6; ++o) {
-        size_t start = o * 10000;
+        size_t start = o * 1000;
+        size_t fade = 240;
         for (size_t i = start; i < pcm_size; ++i) {
-            double t = (double)(i - start) / (double)sample_rate; // s
-            buf[i] += Fstring(t, &strings[o]);
+            size_t k = i - start;
+            double t = (double)k / (double)sample_rate; // s
+            double env = (k < fade) ? (double)k / (double)fade : 1.0;
+            buf[i] += Fstring(t, &strings[o]) * env;
         }
     }
     // Pickup responds to string velocity, not displacement.
