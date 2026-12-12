@@ -1,47 +1,67 @@
 #pragma once
 
-#include "common.h"
 #include "wav.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#define son😭😭😭😭
+#include "../submodules/son/src/cSON.h"
+#include "../SONEVAL.ass"
 
 struct StringParams {
-    double L;        // string length (m)
-    double c;        // wave speed sqrt(T/mu) (m/s)
-    double x0;       // pluck position from bridge (m)
-    double h;        // initial pluck displacement (m)
-    int    n;        // number of vibration modes
-    double damping;  // per-mode decay rate (1/s)
-    double p_exp;    // damping exponent for mode dependence (dimensionless)
+    double L; // string length (m)
+    double c; // wave speed sqrt(T/mu) (m/s)
+    double x0; // pluck position from bridge (m)
+    double h; // initial pluck displacement (m)
+    int n; // number of vibration modes
+    double damping; // per-mode decay rate (1/s)
+    double p_exp; // damping exponent for mode dependence (dimensionless)
     double x_pickup; // pickup/evaluation position from bridge (m)
 };
 
-// Default: guitar low E string (E2), T ~ 70 N, mu ~ 0.005 kg/m
-static const struct StringParams DEFAULT = {
-    .L        = 0.65,  // m
-    .c        = 118.0, // m/s, sqrt(T/mu); gives f1 = c/(2L) ~ 90.8 Hz
-    .x0       = 0.13,  // m, pluck position from bridge
-    .h        = 0.005, // m, initial pluck displacement
-    .n        = 32,    // number of vibration modes
-    .damping  = 1.5,   // 1/s, per-mode decay rate
-    .p_exp    = 0.7,   // dimensionless, damping exponent for mode dependence
-    .x_pickup = 0.065, // m, pickup position from bridge
-};
-
-// Fstring computes the string displacement at time t (s) for the given parameters.
-// The evaluation position is p->x_pickup (m).
 extern double Fstring(double t, const struct StringParams *p);
 
 static inline int16_t d2s16(double v) {
-    if (v >  1.0) v =  1.0;
+    if (v > 1.0) v = 1.0;
     if (v < -1.0) v = -1.0;
     return (int16_t)(v * 32767.0);
 }
 
+static inline void load_guitar_strings(struct StringParams out[6]) {
+    cSON_Obj* root = cSON_evalpoint();
+    const cSON_Obj* guitar = cSON_find(root, "guitar");
+
+    const double L = atof(cSON_get(guitar, "L"));
+    const double x0 = atof(cSON_get(guitar, "x0"));
+    const double h = atof(cSON_get(guitar, "h"));
+    const int n = atoi(cSON_get(guitar, "n"));
+    const double p_exp = atof(cSON_get(guitar, "p_exp"));
+    const double x_pickup = atof(cSON_get(guitar, "xp"));
+
+    static const char* names[6] = {"6", "5", "4", "3", "2", "1"}; // low E -> high E
+    for (int i = 0; i < 6; ++i) {
+        const cSON_Obj* s = cSON_find(guitar, names[i]);
+        const double freq = atof(cSON_get(s, "freq"));
+        const double damping = atof(cSON_get(s, "d"));
+        out[i] = (struct StringParams){
+            .L = L,
+            .c = 2.0 * L * freq,
+            .x0 = x0,
+            .h = h,
+            .n = n,
+            .damping = damping,
+            .p_exp = p_exp,
+            .x_pickup = x_pickup,
+        };
+    }
+}
+
 static inline int synth(const char* filepath) {
-    const int duration = 10;      // seconds
+    struct StringParams strings[6];
+    load_guitar_strings(strings);
+
+    const int duration = 10; // seconds
     const int sample_rate = 48000; // Hz
     const size_t pcm_size = (size_t)duration * (size_t)sample_rate;
 
@@ -50,7 +70,7 @@ static inline int synth(const char* filepath) {
 
     for (size_t i = 0; i < pcm_size; ++i) {
         double t = (double)i / (double)sample_rate; // s
-        buf[i] = Fstring(t, &DEFAULT);
+        buf[i] = Fstring(t, &strings[4]);
     }
 
     // Pickup responds to string velocity, not displacement.

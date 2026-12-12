@@ -1,0 +1,10 @@
+#pragma once
+
+#define cSON_evalpoint() ({ \
+    static cSON_Obj* _son_root = NULL; \
+    if (!_son_root) { \
+        cSON_parse(&_son_root, "instruments.son"); \
+        _son_root = cSON_collapse_inlines(_son_root); \
+    } \
+    _son_root; \
+})
