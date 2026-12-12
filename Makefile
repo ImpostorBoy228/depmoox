@@ -1,8 +1,8 @@
 CC ?= cc
-CFLAGS ?= -O2 -DNDEBUG -march=native
+CFLAGS ?= -O2 -DNDEBUG -march=native -ftree-vectorize -fopt-info-vec-optimized=vec_report_gcc.txt
 CFLAGS += -std=c23 -Wall -Wextra -Iinclude
 FC := gfortran
-FFLAGS ?= -O2 -Wall
+FFLAGS ?= -O2 -Wall -march=native -ftree-vectorize -fopt-info-vec-optimized=vec_report_gfortran.txt
 FLIBS := -lgfortran
 LDLIBS := -lglfw -lGL -ldl -lm
 

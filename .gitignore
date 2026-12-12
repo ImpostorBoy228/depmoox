@@ -2,3 +2,4 @@ depmoox
 build/
 .cache/
 *.wav
+vec*
