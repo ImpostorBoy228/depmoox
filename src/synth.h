@@ -11,7 +11,7 @@
 
 struct StringParams {
     double L; // string length (m)
-    double c; // wave speed sqrt(T/mu) (m/s)
+    double c; // wave speed sqrt(T/mu) (m/s) - calculable(2.0 * L * freq)
     double x0; // pluck position from bridge (m)
     double h; // initial pluck displacement (m)
     int n; // number of vibration modes
