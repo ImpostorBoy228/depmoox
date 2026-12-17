@@ -1,7 +1,9 @@
+#define _POSIX_C_SOURCE 199309L
 #include "common.h"
 #include "rend.h"
 #include "synth.h"
 #include <stdio.h>
+#include <time.h>
 
 const int POINTS = 100;
 const int WIDTH = 800;
@@ -20,10 +22,19 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
 }
 
 int main(void) {
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
     printf("%d\n", synth("idk.wav"));
+
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    double elapsed = (end.tv_sec - start.tv_sec) +
+                     (end.tv_nsec - start.tv_nsec) / 1e9;
+    printf("synth in: %.3f ms\n", elapsed * 1000.0);
+
     if (!glfwInit()) return -1;
 
-    struct StringParams strings[6];
+    StringState strings[6];
     load_guitar_strings(strings);
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
@@ -62,15 +73,7 @@ int main(void) {
     glUniformMatrix4fv(projLoc, 1, GL_FALSE, proj);
 
     float verts[2 * POINTS * 6];
-    for (int u = 0; u<2*POINTS*6; ++u) {
-        verts[u] = 0.0f;
-    }
-
-//     for (int u = 0; u < 2 * POINTS; u = u + 2) {
-//         int i = u / 2;
-//         verts[u] = (float)((double)i * g_fb_width / (double)(POINTS - 1));
-//         verts[u + 1] = (float)(g_fb_height / 2.0);
-//     }
+    memset(verts, 0, 1200 * sizeof(float)); // blazing
 
     GLuint vao, vbo;
     glGenVertexArrays(1, &vao);
@@ -83,6 +86,7 @@ int main(void) {
 
     int proj_width = -1;
     int proj_height = -1;
+    double last_t = glfwGetTime() / 10.0;
 
     while (!glfwWindowShouldClose(window)) {
         if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
@@ -104,17 +108,24 @@ int main(void) {
         glClearColor(0.0, 0.0f, 0.0f, 0.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        double t = glfwGetTime()/10.0; // s
+        double t = glfwGetTime() / 10.0; // s
+        double dt = t - last_t;
+        last_t = t;
+        if (dt > 0.0) {
+            for (int n = 0; n < 6; ++n) {
+                Fstring_step(&strings[n], dt);
+            }
+        }
         for (int n = 0; n<6; ++n) {
             int base = n * 2 * POINTS;
+            StringState p = strings[n];
             for (int u = 0; u < 2 * POINTS; u = u + 2) {
                 int i = u / 2;
-                struct StringParams p = strings[n];
                 p.x_pickup = p.L * (double)i / (double)(POINTS - 1); // m, evaluation point along string
 
                 // window coords: x across the width, y around the middle (y grows downwards)
                 verts[base + u] = (float)((double)i * proj_width / (double)(POINTS - 1));
-                verts[base + u + 1] = (float)(proj_height / 7.0 * (n+1) - Fstring(t, &p) * 5000.0);
+                verts[base + u + 1] = (float)(proj_height / 7.0 * (n+1) - Fstring_output(&p) * 5000.0);
             }
         }
 

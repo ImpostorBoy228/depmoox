@@ -5,22 +5,35 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #define son😭😭😭😭
 #include "../submodules/son/src/cSON.h"
 #include "../SONEVAL.ass"
 
-struct StringParams {
-    double L; // string length (m)
-    double c; // wave speed sqrt(T/mu) (m/s) - calculable(2.0 * L * freq)
-    double x0; // pluck position from bridge (m)
-    double h; // initial pluck displacement (m)
-    int n; // number of vibration modes
-    double damping; // per-mode decay rate (1/s)
-    double p_exp; // damping exponent for mode dependence (dimensionless)
-    double x_pickup; // pickup/evaluation position from bridge (m)
-};
+enum { MODES = 64 };
 
-extern double Fstring(double t, const struct StringParams *p);
+typedef struct {
+    int32_t n;
+    double L;
+    double x_pickup;
+    double q[MODES];
+    double qdot[MODES];
+    double omega[MODES];
+    double gamma[MODES];
+} StringState;
+
+extern void Fstring_pluck(StringState* s, double c, double x0, double h, double damping, double p_exp);
+extern void Fstring_pluck_impulse(StringState* s, double x_pluck, double J);
+extern void Fstring_step(StringState* s, double dt);
+extern double Fstring_output(const StringState* s);
+extern void Fstring_mute(StringState* s, double mult);
+
+void string_init(StringState* s, int n, double L, double x_pickup) {
+    memset(s, 0, sizeof *s);
+    s->n = (MODES < n) ? MODES : n;
+    s->L = L;
+    s->x_pickup = x_pickup;
+}
 
 static inline int16_t d2s16(double v) {
     if (v > 1.0) v = 1.0;
@@ -28,7 +41,7 @@ static inline int16_t d2s16(double v) {
     return (int16_t)(v * 32767.0);
 }
 
-static inline void load_guitar_strings(struct StringParams out[6]) {
+void load_guitar_strings(StringState out[6]) {
     cSON_Obj* root = cSON_evalpoint();
     const cSON_Obj* guitar = cSON_find(root, "guitar");
 
@@ -44,26 +57,20 @@ static inline void load_guitar_strings(struct StringParams out[6]) {
         const cSON_Obj* s = cSON_find(guitar, names[i]);
         const double freq = atof(cSON_get(s, "freq"));
         const double damping = atof(cSON_get(s, "d"));
-        out[i] = (struct StringParams){
-            .L = L,
-            .c = 2.0 * L * freq,
-            .x0 = x0,
-            .h = h,
-            .n = n,
-            .damping = damping,
-            .p_exp = p_exp,
-            .x_pickup = x_pickup,
-        };
+        StringState* o = &out[i];
+        string_init(o, n, L, x_pickup);
+        Fstring_pluck(o, 2.0 * L * freq, x0, h, damping, p_exp);
     }
 }
 
-static inline int synth(const char* filepath) {
-    struct StringParams strings[6];
+int synth(const char* filepath) { // BLACKBOX
+    StringState strings[6];
     load_guitar_strings(strings);
 
     const int duration = 10; // seconds
     const int sample_rate = 48000; // Hz
     const size_t pcm_size = (size_t)duration * (size_t)sample_rate;
+    const double dt = 1.0 / (double)sample_rate;
 
     double *buf = (double *)calloc(pcm_size, sizeof(*buf));
     if (!buf) return -1;
@@ -71,11 +78,12 @@ static inline int synth(const char* filepath) {
     for (size_t o = 0; o < 6; ++o) {
         size_t start = o * 1000;
         size_t fade = 240;
+        StringState s = strings[o];
         for (size_t i = start; i < pcm_size; ++i) {
             size_t k = i - start;
-            double t = (double)k / (double)sample_rate; // s
             double env = (k < fade) ? (double)k / (double)fade : 1.0;
-            buf[i] += Fstring(t, &strings[o]) * env;
+            buf[i] += Fstring_output(&s) * env;
+            Fstring_step(&s, dt);
         }
     }
     // Pickup responds to string velocity, not displacement.
@@ -101,4 +109,10 @@ static inline int synth(const char* filepath) {
     free(pcm);
     free(buf);
     return rc;
+}
+
+int synth_son(cSON_Obj* o) {
+    // TODO
+    (void)o;
+    return -1;
 }
