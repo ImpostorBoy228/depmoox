@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #define son😭😭😭😭
@@ -63,56 +64,27 @@ void load_guitar_strings(StringState out[6]) {
     }
 }
 
-int synth(const char* filepath) { // BLACKBOX
+int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
+    /// TODO
+    FILE* f = fopen(filepath, "wb");
+
     StringState strings[6];
     load_guitar_strings(strings);
 
-    const int duration = 10; // seconds
-    const int sample_rate = 48000; // Hz
-    const size_t pcm_size = (size_t)duration * (size_t)sample_rate;
-    const double dt = 1.0 / (double)sample_rate;
+    const int SF = 48'000;
+    const size_t N = (size_t)10 * SF;
+    double* buf = calloc(N, sizeof *buf);
 
-    double *buf = (double *)calloc(pcm_size, sizeof(*buf));
-    if (!buf) return -1;
-
-    for (size_t o = 0; o < 6; ++o) {
-        size_t start = o * 1000;
-        size_t fade = 240;
-        StringState s = strings[o];
-        for (size_t i = start; i < pcm_size; ++i) {
-            size_t k = i - start;
-            double env = (k < fade) ? (double)k / (double)fade : 1.0;
-            buf[i] += Fstring_output(&s) * env;
-            Fstring_step(&s, dt);
+    for (size_t k = 0; k<N; ++k) {
+        double mix = 0.0;
+        for (int o = 0; o<6; ++o) {
+            mix += Fstring_output(&strings[o]);
+            Fstring_step(&strings[o], 1.0 / SF);
         }
-    }
-    // Pickup responds to string velocity, not displacement.
-    for (size_t i = pcm_size - 1; i > 0; --i) {
-        buf[i] = (buf[i] - buf[i - 1]) * (double)sample_rate;
-    }
-    buf[0] = 0.0;
-
-    double peak = 0.0;
-    for (size_t i = 0; i < pcm_size; ++i) {
-        double a = fabs(buf[i]);
-        if (a > peak) peak = a;
+        buf[k] = mix;
     }
 
-    int16_t *pcm = (int16_t *)malloc(pcm_size * sizeof(*pcm));
-    if (!pcm) { free(buf); return -1; }
-    double gain = (peak > 1e-12) ? 0.95 / peak : 0.0;
-    for (size_t i = 0; i < pcm_size; ++i) {
-        pcm[i] = d2s16(buf[i] * gain);
-    }
-
-    int rc = wav_write(filepath, pcm, pcm_size);
-    free(pcm);
     free(buf);
-    return rc;
-}
-
-int synth_son(cSON_Obj* o) {
-    // TODO
-    (void)o;
-    return -1;
+    fclose(f);
+    return 0;
 }
