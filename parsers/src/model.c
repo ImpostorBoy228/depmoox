@@ -133,6 +133,7 @@ void son_song_free(SonSong* song) {
         free(song->tracks[i].notes);
     }
     free(song->tracks);
+    free(song->tempos);
     for (size_t i = 0; i < song->warning_count; i++) {
         free(song->warnings[i]);
     }
@@ -218,17 +219,27 @@ void son_track_add_note_tg(SonSong* song, SonTrack* track, long tg_tick, int str
     son_track_add_note(song, track, q, string, fret, flags, voice);
 }
 
-void son_song_set_tempo(SonSong* song, double bpm, const char* source) {
-    if (bpm <= 0.0) {
+void son_song_set_tempo_at(SonSong* song, double time_quarters, double bpm, const char* source) {
+    (void)source;
+    if (!song || bpm <= 0.0) {
         return;
     }
-    static const double eps = 0.0001;
-    if (!song->tempo_seen) {
+    if (time_quarters <= 0.0) {
         song->bpm = bpm;
-        song->tempo_seen = 1;
         return;
     }
-    if (bpm - song->bpm > eps || song->bpm - bpm > eps) {
-        son_song_warn(song, "tempo change detected (%s: %.3f bpm); only the initial tempo is kept", source ? source : "unknown", bpm);
+    if (song->tempo_count == song->tempo_cap) {
+        size_t cap = song->tempo_cap ? song->tempo_cap * 2 : 8;
+        SonTempo* tempos = realloc(song->tempos, cap * sizeof(SonTempo));
+        if (!tempos) {
+            return;
+        }
+        song->tempos = tempos;
+        song->tempo_cap = cap;
     }
+    song->tempos[song->tempo_count++] = (SonTempo){time_quarters, bpm};
+}
+
+void son_song_set_tempo(SonSong* song, double bpm, const char* source) {
+    son_song_set_tempo_at(song, 0.0, bpm, source);
 }

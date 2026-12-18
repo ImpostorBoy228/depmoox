@@ -2,6 +2,7 @@
 #include "model.h"
 #include "parsers.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,12 @@ typedef struct TickGroup {
     int present[SON_MAX_STRINGS];
     int duplicate_warned[SON_MAX_STRINGS];
 } TickGroup;
+
+typedef struct TempoTick {
+    long long tick;
+    double bpm;
+    size_t order;
+} TempoTick;
 
 static int cmp_out_note(const void* a, const void* b) {
     const OutNote* x = a;
@@ -46,6 +53,38 @@ static void format_bpm(double bpm, char* out, size_t out_size) {
             out[--n] = '\0';
         }
     }
+}
+
+static int cmp_tempo_tick(const void* a, const void* b) {
+    const TempoTick* x = a;
+    const TempoTick* y = b;
+    if (x->tick != y->tick) return x->tick < y->tick ? -1 : 1;
+    if (x->order != y->order) return x->order < y->order ? -1 : 1;
+    return 0;
+}
+
+static void write_tick_group(FILE* f, long long tick, const TickGroup* g, const char* bpm) {
+    fprintf(f, "    \"%lld\": {\n", tick);
+    if (bpm) {
+        fprintf(f, "        \"special\": {\n");
+        fprintf(f, "            \"bpm\": \"%s\"\n", bpm);
+        fprintf(f, "        }\n");
+    }
+    fprintf(f, "        \"strings\": {\n");
+    for (int s = 0; s < SON_MAX_STRINGS; s++) {
+        fprintf(f, "            \"%d\": \"", s + 1);
+        if (g && g->present[s]) {
+            const OutNote* n = &g->strings[s];
+            if (n->flags & (SON_NOTE_DEAD | SON_NOTE_MUTED | SON_NOTE_GHOST)) {
+                fputc('x', f);
+            } else {
+                fprintf(f, "%d", n->fret);
+            }
+        }
+        fprintf(f, "\"\n");
+    }
+    fprintf(f, "        }\n");
+    fprintf(f, "    }\n");
 }
 
 static int has_strike(const SonTrack* track) {
@@ -94,6 +133,7 @@ int son_write_song(const SonSong* song, const char* path, int track_number, char
     if (track->percussion) {
         son_song_warn((SonSong*)song, "selected track %d is a percussion track", selected + 1);
     }
+    int tpb = song->tpb > 0 ? song->tpb : SON_TPB;
 
     OutNote* notes = NULL;
     size_t note_count = 0;
@@ -109,7 +149,7 @@ int son_write_song(const SonSong* song, const char* path, int track_number, char
         if (note->flags & SON_NOTE_TIED) {
             continue;
         }
-        double units = note->time * (double)SON_TPB;
+        double units = note->time * (double)tpb;
         long long rounded = llround(units);
         if (fabs(units - (double)rounded) > 0.001) {
             son_song_warn((SonSong*)song, "note at non-integer tick position %.4f was rounded to %lld", units, rounded);
@@ -167,8 +207,29 @@ int son_write_song(const SonSong* song, const char* path, int track_number, char
         g->strings[s] = *n;
     }
 
+    TempoTick* tempo_ticks = NULL;
+    size_t tempo_tick_count = 0;
+    if (song->tempo_count > 0) {
+        tempo_ticks = malloc(song->tempo_count * sizeof(TempoTick));
+        if (!tempo_ticks) {
+            free(groups);
+            free(notes);
+            son_set_error(error, "out of memory");
+            return 0;
+        }
+        for (size_t i = 0; i < song->tempo_count; i++) {
+            long long tick = llround(song->tempos[i].time * (double)tpb) + 1;
+            if (tick < 1) {
+                tick = 1;
+            }
+            tempo_ticks[tempo_tick_count++] = (TempoTick){tick, song->tempos[i].bpm, i};
+        }
+        qsort(tempo_ticks, tempo_tick_count, sizeof(TempoTick), cmp_tempo_tick);
+    }
+
     FILE* f = fopen(path, "wb");
     if (!f) {
+        free(tempo_ticks);
         free(groups);
         free(notes);
         son_set_error(error, "cannot open output file '%s'", path);
@@ -179,31 +240,49 @@ int son_write_song(const SonSong* song, const char* path, int track_number, char
     fprintf(f, "{\n");
     fprintf(f, "\"info\": {\n");
     fprintf(f, "    \"bpm\": \"%s\"\n", bpm);
-    fprintf(f, "    \"tpb\": \"%d\" ; ticks per beat\n", SON_TPB);
+    fprintf(f, "    \"tpb\": \"%d\" ; ticks per beat\n", tpb);
     fprintf(f, "}\n\n");
     fprintf(f, "\"ticks\": {\n");
-    for (size_t gi = 0; gi < group_count; gi++) {
-        TickGroup* g = &groups[gi];
-        fprintf(f, "    \"%lld\": {\n", g->tick);
-        fprintf(f, "        \"strings\": {\n");
-        for (int s = 0; s < SON_MAX_STRINGS; s++) {
-            fprintf(f, "            \"%d\": \"", s + 1);
-            if (g->present[s]) {
-                const OutNote* n = &g->strings[s];
-                if (n->flags & (SON_NOTE_DEAD | SON_NOTE_MUTED | SON_NOTE_GHOST)) {
-                    fputc('x', f);
-                } else {
-                    fprintf(f, "%d", n->fret);
-                }
+    size_t gi = 0;
+    size_t ti = 0;
+    double current_bpm = song->bpm;
+    char tempo_bpm[64];
+    while (gi < group_count || ti < tempo_tick_count) {
+        long long group_tick = gi < group_count ? groups[gi].tick : LLONG_MAX;
+        long long tempo_tick = ti < tempo_tick_count ? tempo_ticks[ti].tick : LLONG_MAX;
+        if (tempo_tick < group_tick) {
+            size_t next = ti;
+            double event_bpm = tempo_ticks[next].bpm;
+            while (next < tempo_tick_count && tempo_ticks[next].tick == tempo_tick) {
+                event_bpm = tempo_ticks[next].bpm;
+                next++;
             }
-            if (s + 1 < SON_MAX_STRINGS) {
-                fprintf(f, "\"\n");
+            if (tempo_tick > 1 && fabs(event_bpm - current_bpm) > 0.0005) {
+                format_bpm(event_bpm, tempo_bpm, sizeof(tempo_bpm));
+                write_tick_group(f, tempo_tick, NULL, tempo_bpm);
+            }
+            current_bpm = event_bpm;
+            ti = next;
+        } else if (group_tick < tempo_tick) {
+            write_tick_group(f, group_tick, &groups[gi], NULL);
+            gi++;
+        } else {
+            size_t next = ti;
+            double event_bpm = current_bpm;
+            while (next < tempo_tick_count && tempo_ticks[next].tick == tempo_tick) {
+                event_bpm = tempo_ticks[next].bpm;
+                next++;
+            }
+            if (tempo_tick > 1 && fabs(event_bpm - current_bpm) > 0.0005) {
+                format_bpm(event_bpm, tempo_bpm, sizeof(tempo_bpm));
+                write_tick_group(f, group_tick, &groups[gi], tempo_bpm);
             } else {
-                fprintf(f, "\"\n");
+                write_tick_group(f, group_tick, &groups[gi], NULL);
             }
+            current_bpm = event_bpm;
+            gi++;
+            ti = next;
         }
-        fprintf(f, "        }\n");
-        fprintf(f, "    }\n");
     }
     fprintf(f, "}\n");
     fprintf(f, "}\n");
@@ -212,6 +291,7 @@ int son_write_song(const SonSong* song, const char* path, int track_number, char
     if (fclose(f) != 0) {
         ok = 0;
     }
+    free(tempo_ticks);
     free(groups);
     free(notes);
     if (!ok) {

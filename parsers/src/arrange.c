@@ -23,6 +23,7 @@ void arr_free(ArrSong* arr) {
     }
     free(arr->tracks);
     free(arr->measures);
+    free(arr->tempos);
     memset(arr, 0, sizeof(*arr));
 }
 
@@ -57,6 +58,28 @@ void arr_measure_set(ArrSong* arr, size_t index, double length, int repeat_open,
         return;
     }
     arr->measures[index] = (ArrMeasure){length, repeat_open, repeat_close, repeat_alt};
+}
+
+void arr_add_tempo(ArrSong* arr, size_t measure, double offset, double bpm) {
+    if (bpm <= 0.0) {
+        return;
+    }
+    for (size_t i = 0; i < arr->tempo_count; i++) {
+        ArrTempo* t = &arr->tempos[i];
+        if (t->measure == measure && fabs(t->offset - offset) < 1e-9 && fabs(t->bpm - bpm) < 1e-9) {
+            return;
+        }
+    }
+    if (arr->tempo_count == arr->tempo_cap) {
+        size_t cap = arr->tempo_cap ? arr->tempo_cap * 2 : 16;
+        ArrTempo* grown = realloc(arr->tempos, cap * sizeof(ArrTempo));
+        if (!grown) {
+            return;
+        }
+        arr->tempos = grown;
+        arr->tempo_cap = cap;
+    }
+    arr->tempos[arr->tempo_count++] = (ArrTempo){measure, offset, bpm};
 }
 
 ArrTrack* arr_add_track_tuning(ArrSong* arr, const char* name, int string_count, const int* tuning) {
@@ -200,6 +223,63 @@ static int build_sequence(const ArrSong* arr, size_t** out_seq, size_t* out_coun
     return 1;
 }
 
+static int cmp_arr_tempo(const void* a, const void* b) {
+    const ArrTempo* x = a;
+    const ArrTempo* y = b;
+    if (x->measure != y->measure) return x->measure < y->measure ? -1 : 1;
+    if (x->offset != y->offset) return x->offset < y->offset ? -1 : 1;
+    return 0;
+}
+
+static int apply_tempos(ArrSong* arr, const size_t* seq, size_t seq_count, const double* starts, SonSong* song, char** error) {
+    if (arr->tempo_count == 0 || arr->measure_count == 0) {
+        return 1;
+    }
+    qsort(arr->tempos, arr->tempo_count, sizeof(ArrTempo), cmp_arr_tempo);
+    double* start_bpm = malloc(arr->measure_count * sizeof(double));
+    size_t* tempo_begin = malloc((arr->measure_count + 1) * sizeof(size_t));
+    if (!start_bpm || !tempo_begin) {
+        free(start_bpm);
+        free(tempo_begin);
+        son_set_error(error, "out of memory");
+        return 0;
+    }
+    double running = song->bpm;
+    size_t ti = 0;
+    for (size_t i = 0; i < arr->measure_count; i++) {
+        start_bpm[i] = running;
+        tempo_begin[i] = ti;
+        while (ti < arr->tempo_count && arr->tempos[ti].measure == i) {
+            running = arr->tempos[ti].bpm;
+            ti++;
+        }
+    }
+    tempo_begin[arr->measure_count] = ti;
+
+    double current = song->bpm;
+    for (size_t k = 0; k < seq_count; k++) {
+        size_t mi = seq[k];
+        if (fabs(start_bpm[mi] - current) > 1e-9) {
+            son_song_set_tempo_at(song, starts[k], start_bpm[mi], "arrangement");
+            current = start_bpm[mi];
+        }
+        for (size_t e = tempo_begin[mi]; e < tempo_begin[mi + 1]; e++) {
+            const ArrTempo* ev = &arr->tempos[e];
+            double time = starts[k] + ev->offset;
+            if (time < 0.0) {
+                time = 0.0;
+            }
+            if (fabs(ev->bpm - current) > 1e-9 || time <= 0.0) {
+                son_song_set_tempo_at(song, time, ev->bpm, "arrangement");
+                current = ev->bpm;
+            }
+        }
+    }
+    free(start_bpm);
+    free(tempo_begin);
+    return 1;
+}
+
 int arr_finalize(ArrSong* arr, SonSong* song, char** error) {
     size_t* seq = NULL;
     size_t seq_count = 0;
@@ -218,6 +298,11 @@ int arr_finalize(ArrSong* arr, SonSong* song, char** error) {
     for (size_t k = 0; k < seq_count; k++) {
         starts[k] = t;
         t += arr->measures[seq[k]].length;
+    }
+    if (!apply_tempos(arr, seq, seq_count, starts, song, error)) {
+        free(starts);
+        free(seq);
+        return 0;
     }
     for (size_t ti = 0; ti < arr->track_count; ti++) {
         ArrTrack* src = &arr->tracks[ti];

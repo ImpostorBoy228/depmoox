@@ -425,14 +425,13 @@ static int tg_parse_v15_like(TgCtx* ctx, char** error) {
             ts_den = den > 0 ? den : 4;
             (void)dq;
         }
+        int measure_tempo = 0;
         if (header & MEASURE_HEADER_TEMPO) {
             int16_t tempo = 0;
             if (!br_i16(br, &tempo)) {
                 return 0;
             }
-            if (tempo > 0) {
-                son_song_set_tempo(ctx->song, (double)tempo, "TuxGuitar legacy");
-            }
+            measure_tempo = tempo > 0 ? tempo : 0;
         }
         int repeat_open = (header & MEASURE_HEADER_REPEAT_OPEN) != 0;
         int repeat_close = 0;
@@ -464,9 +463,13 @@ static int tg_parse_v15_like(TgCtx* ctx, char** error) {
             (void)tf;
         }
         double length = (double)ts_num * 4.0 / (double)ts_den;
-        if (arr_add_measure(&ctx->arr, length, repeat_open, repeat_close, repeat_alt) == SIZE_MAX) {
+        size_t measure_index = arr_add_measure(&ctx->arr, length, repeat_open, repeat_close, repeat_alt);
+        if (measure_index == SIZE_MAX) {
             son_set_error(error, "out of memory");
             return 0;
+        }
+        if (measure_tempo > 0) {
+            arr_add_tempo(&ctx->arr, measure_index, 0.0, (double)measure_tempo);
         }
     }
 
@@ -729,14 +732,13 @@ static int tg_parse_v11_like(TgCtx* ctx, char** error) {
             ts_num = num > 0 ? num : 4;
             ts_den = den > 0 ? den : 4;
         }
+        int measure_tempo = 0;
         if (header & MEASURE_HEADER_TEMPO) {
             int16_t tempo = 0;
             if (!br_i16(br, &tempo)) {
                 return 0;
             }
-            if (tempo > 0) {
-                son_song_set_tempo(ctx->song, (double)tempo, "TuxGuitar legacy");
-            }
+            measure_tempo = tempo > 0 ? tempo : 0;
         }
         int repeat_open = (header & MEASURE_HEADER_REPEAT_OPEN) != 0;
         int repeat_close = 0;
@@ -768,9 +770,13 @@ static int tg_parse_v11_like(TgCtx* ctx, char** error) {
             (void)tf;
         }
         double length = (double)ts_num * 4.0 / (double)ts_den;
-        if (arr_add_measure(&ctx->arr, length, repeat_open, repeat_close, repeat_alt) == SIZE_MAX) {
+        size_t measure_index = arr_add_measure(&ctx->arr, length, repeat_open, repeat_close, repeat_alt);
+        if (measure_index == SIZE_MAX) {
             son_set_error(error, "out of memory");
             return 0;
+        }
+        if (measure_tempo > 0) {
+            arr_add_tempo(&ctx->arr, measure_index, 0.0, (double)measure_tempo);
         }
     }
 

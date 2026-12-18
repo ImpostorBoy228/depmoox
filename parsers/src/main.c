@@ -6,7 +6,7 @@
 #include <string.h>
 
 static void usage(const char* argv0) {
-    fprintf(stderr, "usage: %s <input> <output.son> [--track N] [--format NAME]\n", argv0);
+    fprintf(stderr, "usage: %s <input> <output.son> [--track N] [--format NAME] [--tpb N]\n", argv0);
     fprintf(stderr, "formats: auto, gp1, gp2, gp3, gp4, gp5, gpx, midi, tg, tg-legacy, ptb, tef2, tef3\n");
 }
 
@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
     const char* input = NULL;
     const char* output = NULL;
     int track = 0;
+    int tpb = 0;
     SonFormat format = SON_FORMAT_AUTO;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--track") == 0) {
@@ -45,6 +46,18 @@ int main(int argc, char** argv) {
                 return 2;
             }
             track = (int)v;
+        } else if (strcmp(argv[i], "--tpb") == 0) {
+            if (i + 1 >= argc) {
+                usage(argv[0]);
+                return 2;
+            }
+            char* end = NULL;
+            long v = strtol(argv[++i], &end, 10);
+            if (!end || *end || v <= 0 || v > 100000) {
+                fprintf(stderr, "invalid ticks per beat: %s\n", argv[i]);
+                return 2;
+            }
+            tpb = (int)v;
         } else if (strcmp(argv[i], "--format") == 0) {
             if (i + 1 >= argc) {
                 usage(argv[0]);
@@ -73,6 +86,9 @@ int main(int argc, char** argv) {
         fprintf(stderr, "error: %s\n", error ? error : "parse failed");
         free(error);
         return 1;
+    }
+    if (tpb > 0) {
+        song->tpb = tpb;
     }
     if (!son_write_song(song, output, track, &error)) {
         fprintf(stderr, "error: %s\n", error ? error : "write failed");

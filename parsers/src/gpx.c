@@ -1003,7 +1003,7 @@ static int parse_gpx_doc(const uint8_t* xml_data, size_t xml_size, int version, 
                 }
             }
             if (tempo > 0) {
-                son_song_set_tempo(song, (double)tempo, "GPX");
+                arr_add_tempo(&arr, i, 0.0, (double)tempo);
             }
         }
     }

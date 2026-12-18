@@ -40,10 +40,17 @@ typedef struct SonWarning {
     char* text;
 } SonWarning;
 
+typedef struct SonTempo {
+    double time;
+    double bpm;
+} SonTempo;
+
 struct SonSong {
     double bpm;
     int tpb;
-    int tempo_seen;
+    SonTempo* tempos;
+    size_t tempo_count;
+    size_t tempo_cap;
     SonTrack* tracks;
     size_t track_count;
     size_t track_cap;
@@ -59,6 +66,7 @@ void son_song_warn(SonSong* song, const char* fmt, ...);
 void son_track_add_note(SonSong* song, SonTrack* track, double time_quarters, int string, int fret, unsigned flags, int voice);
 void son_track_add_note_tg(SonSong* song, SonTrack* track, long tg_tick, int string, int fret, unsigned flags, int voice);
 void son_song_set_tempo(SonSong* song, double bpm, const char* source);
+void son_song_set_tempo_at(SonSong* song, double time_quarters, double bpm, const char* source);
 
 char* son_strdup(const char* s);
 char* son_strndup(const char* s, size_t n);

@@ -152,9 +152,6 @@ static int parse_tg_content(const uint8_t* content, size_t content_size, SonSong
             if (tempo_dotted) {
                 quarter_tempo = quarter_tempo * 3 / 2;
             }
-            if (quarter_tempo > 0) {
-                son_song_set_tempo(song, (double)quarter_tempo, "TuxGuitar");
-            }
             int repeat_open = xml_child(h, "repeatOpen") != NULL;
             int repeat_close = 0;
             XmlNode* rc = xml_child(h, "repeatClose");
@@ -175,9 +172,13 @@ static int parse_tg_content(const uint8_t* content, size_t content_size, SonSong
                 }
             }
             double len = (double)num * 4.0 / (double)den;
-            if (arr_add_measure(&arr, len, repeat_open, repeat_close, repeat_alt) == SIZE_MAX) {
+            size_t measure_index = arr_add_measure(&arr, len, repeat_open, repeat_close, repeat_alt);
+            if (measure_index == SIZE_MAX) {
                 son_set_error(error, "out of memory");
                 goto cleanup;
+            }
+            if (quarter_tempo > 0) {
+                arr_add_tempo(&arr, measure_index, 0.0, (double)quarter_tempo);
             }
             if (measure_count == measure_cap) {
                 size_t cap = measure_cap ? measure_cap * 2 : 32;

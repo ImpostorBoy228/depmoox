@@ -336,8 +336,7 @@ static int gp_read_beat_gp345(GpCtx* ctx, ArrTrack* track, size_t measure_index,
         int32_t tempo = 0;
         if (!br_i32(br, &tempo)) return 0;
         if (tempo > 0) {
-            /* in GP5 mix table tempo value: maybe 0 means no change */
-            /* but GP3/4 uses byte; handle below */
+            arr_add_tempo(&ctx->arr, measure_index, *start, (double)tempo);
         }
         if (volume >= 0) br_skip(br, 1);
         if (pan >= 0) br_skip(br, 1);

@@ -107,6 +107,17 @@ void load_guitar_strings(StringState out[6], DriveFx* fx, double sr) {
     }
 }
 
+static inline int synth_buf_reserve(double** buf, size_t* cap, size_t need) {
+    if (need <= *cap) return 0;
+    size_t ncap = *cap ? *cap : 1024;
+    while (ncap < need) ncap *= 2;
+    double* nb = (double*)realloc(*buf, ncap * sizeof *nb);
+    if (!nb) return -1;
+    *buf = nb;
+    *cap = ncap;
+    return 0;
+}
+
 int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     if (!o) return 8;
     cSON_Obj* root = o;
@@ -117,14 +128,14 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         return 7;
     }
 
-    const int bpm = atoi(cSON_get(info, "bpm"));
+    int bpm = atoi(cSON_get(info, "bpm"));
     const int tpb = atoi(cSON_get(info, "tpb"));
     if (bpm <= 0 || tpb <= 0) {
         return 6;
     }
 
     const int sr = 48000;
-    const size_t spt = (size_t)((double)sr * 60.0 / ((double)bpm * (double)tpb));
+    size_t spt = (size_t)((double)sr * 60.0 / ((double)bpm * (double)tpb));
     if (spt == 0) {
         return 4;
     }
@@ -138,8 +149,8 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     }
 
     const size_t tail = (size_t)sr * 2;
-    const size_t N = (size_t)max_tick * spt + tail;
-    double* buf = (double*)calloc(N, sizeof *buf);
+    size_t cap = (size_t)max_tick * spt + tail;
+    double* buf = (double*)calloc(cap, sizeof *buf);
     if (!buf) {
         return 9;
     }
@@ -165,45 +176,57 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         char key[16];
         snprintf(key, sizeof key, "%d", tick);
         const cSON_Obj* t = cSON_find(ticks, key);
-        if (t) {
-            const cSON_Obj* ss = cSON_find(t, "strings");
-            if (ss) {
-                for (int s = 1; s <= 6; ++s) {
-                    char sk[4];
-                    snprintf(sk, sizeof sk, "%d", s);
-                    const char* v = cSON_get(ss, sk);
-                    if (!v || v[0] == '\0') continue;
-                    int idx = 6 - s;
-                    if (sc[idx].active) {
-                        for (size_t fo = 0; fo < fade_len && k < spt && pos < N; ++fo, ++k, ++pos) {
-                            double mix = 0.0;
-                            for (int i = 0; i < 6; ++i) {
-                                if (!sc[i].active) continue;
-                                double env;
-                                if (i == idx) env = 1.0 - (double)fo / (double)fade_len;
-                                else env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
-                                mix += Fstring_output_fast(&strings[i], &sc[i]) * env;
-                                Fstring_step_fast(&strings[i], &sc[i]);
-                                if (i != idx && fade[i] < fade_len) fade[i]++;
-                            }
-                            buf[pos] = mix;
+        const cSON_Obj* ss = t ? cSON_find(t, "strings") : nullptr;
+        const cSON_Obj* sp = t ? cSON_find(t, "special") : nullptr;
+        if (sp) {
+            const char* b = cSON_get(sp, "bpm");
+            int nbpm = b ? atoi(b) : 0;
+            if (nbpm > 0) {
+                bpm = nbpm;
+                size_t nspt = (size_t)((double)sr * 60.0 / ((double)bpm * (double)tpb));
+                if (nspt > 0) spt = nspt;
+            }
+        }
+        if (synth_buf_reserve(&buf, &cap, pos + spt) != 0) {
+            free(buf);
+            return 9;
+        }
+        if (ss) {
+            for (int s = 1; s <= 6; ++s) {
+                char sk[4];
+                snprintf(sk, sizeof sk, "%d", s);
+                const char* v = cSON_get(ss, sk);
+                if (!v || v[0] == '\0') continue;
+                int idx = 6 - s;
+                if (sc[idx].active) {
+                    for (size_t fo = 0; fo < fade_len && k < spt; ++fo, ++k, ++pos) {
+                        double mix = 0.0;
+                        for (int i = 0; i < 6; ++i) {
+                            if (!sc[i].active) continue;
+                            double env;
+                            if (i == idx) env = 1.0 - (double)fo / (double)fade_len;
+                            else env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
+                            mix += Fstring_output_fast(&strings[i], &sc[i]) * env;
+                            Fstring_step_fast(&strings[i], &sc[i]);
+                            if (i != idx && fade[i] < fade_len) fade[i]++;
                         }
+                        buf[pos] = mix;
                     }
-                    if (v[0] == 'x') {
-                        Fstring_play_fret(&strings[idx], -1, 1.0);
-                        memset(strings[idx].q, 0, sizeof strings[idx].q);
-                        memset(strings[idx].qdot, 0, sizeof strings[idx].qdot);
-                    } else {
-                        Fstring_play_fret(&strings[idx], atoi(v), 1.0);
-                        Fstring_play_impulse(&strings[idx], atoi(v), 0.5 * vel);
-                    }
-                    fade[idx] = 0;
-                    Fstring_cache_update(&strings[idx], &sc[idx]);
                 }
+                if (v[0] == 'x') {
+                    Fstring_play_fret(&strings[idx], -1, 1.0);
+                    memset(strings[idx].q, 0, sizeof strings[idx].q);
+                    memset(strings[idx].qdot, 0, sizeof strings[idx].qdot);
+                } else {
+                    Fstring_play_fret(&strings[idx], atoi(v), 1.0);
+                    Fstring_play_impulse(&strings[idx], atoi(v), 0.5 * vel);
+                }
+                fade[idx] = 0;
+                Fstring_cache_update(&strings[idx], &sc[idx]);
             }
         }
 
-        for (; k < spt && pos < N; ++k, ++pos) {
+        for (; k < spt; ++k, ++pos) {
             double mix = 0.0;
             for (int i = 0; i < 6; ++i) {
                 if (!sc[i].active) continue;
@@ -216,7 +239,12 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         }
     }
 
-    while (pos < N) {
+    const size_t tail_end = pos + tail;
+    if (synth_buf_reserve(&buf, &cap, tail_end) != 0) {
+        free(buf);
+        return 9;
+    }
+    while (pos < tail_end) {
         double mix = 0.0;
         for (int i = 0; i < 6; ++i) {
             if (!sc[i].active) continue;
@@ -227,6 +255,7 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         }
         buf[pos++] = mix;
     }
+    const size_t N = pos;
 
     double peak = 0.0;
     for (size_t i = 0; i < N; ++i) {

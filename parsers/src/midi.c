@@ -409,8 +409,6 @@ int parse_midi(const uint8_t* data, size_t size, SonSong* song, char** error) {
     int time_sig_variant = 0;
     int first_num = 0, first_den = 0;
     int have_time_sig = 0;
-    int tempos_different = 0;
-    double first_bpm = 0.0;
 
     for (uint16_t t = 0; t < ntracks; t++) {
         uint8_t id[4];
@@ -460,11 +458,6 @@ int parse_midi(const uint8_t* data, size_t size, SonSong* song, char** error) {
                     uint32_t us = ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
                     if (us > 0) {
                         double bpm = 60000000.0 / (double)us;
-                        if (first_bpm == 0.0) {
-                            first_bpm = bpm;
-                        } else if (fabs(bpm - first_bpm) > 0.0001) {
-                            tempos_different = 1;
-                        }
                         collect_tempo(&tempo, tick, bpm);
                     }
                 } else if (type == 0x58 && len >= 2) {
@@ -500,10 +493,8 @@ int parse_midi(const uint8_t* data, size_t size, SonSong* song, char** error) {
 
     if (tempo.count > 0) {
         qsort(tempo.points, tempo.count, sizeof(TempoPoint), cmp_tempo);
-        double bpm0 = tempo.points[0].bpm;
-        son_song_set_tempo(song, bpm0, "MIDI");
-        if (tempos_different) {
-            son_song_warn(song, "MIDI contains tempo changes; only the initial %.3f bpm is kept", bpm0);
+        for (size_t k = 0; k < tempo.count; k++) {
+            son_song_set_tempo_at(song, (double)tempo.points[k].tick / (double)division, tempo.points[k].bpm, "MIDI");
         }
     }
     if (time_sig_variant) {
