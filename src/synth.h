@@ -111,13 +111,16 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
 
     const size_t tail = (size_t)sr * 2;
     const size_t N = (size_t)max_tick * spt + tail;
-    int16_t* pcm = calloc(N, sizeof *pcm);
-    if (!pcm) {
+    double* buf = (double*)calloc(N, sizeof *buf);
+    if (!buf) {
         return 5;
     }
 
     StringState strings[6];
     load_guitar_strings(strings);
+
+    size_t fade[6] = {0};
+    const size_t fade_len = 240;
 
     size_t pos = 0;
     for (int tick = 1; tick <= max_tick; ++tick) {
@@ -137,6 +140,7 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
                     } else {
                         Fstring_play_fret(&strings[6 - s], atoi(v), 1.0);
                     }
+                    fade[6 - s] = 0;
                 }
             }
         }
@@ -144,23 +148,41 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         for (size_t k = 0; k < spt && pos < N; ++k, ++pos) {
             double mix = 0.0;
             for (int i = 0; i < 6; ++i) {
-                mix += Fstring_output(&strings[i]);
+                double env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
+                mix += Fstring_output(&strings[i]) * env;
                 Fstring_step(&strings[i], 1.0 / (double)sr);
+                if (fade[i] < fade_len) fade[i]++;
             }
-            pcm[pos] = d2s16(mix);
+            buf[pos] = mix;
         }
     }
 
     while (pos < N) {
         double mix = 0.0;
         for (int i = 0; i < 6; ++i) {
-            mix += Fstring_output(&strings[i]);
+            double env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
+            mix += Fstring_output(&strings[i]) * env;
             Fstring_step(&strings[i], 1.0 / (double)sr);
+            if (fade[i] < fade_len) fade[i]++;
         }
-        pcm[pos++] = d2s16(mix);
+        buf[pos++] = mix;
+    }
+
+    double peak = 0.0;
+    for (size_t i = 0; i < N; ++i) {
+        double a = fabs(buf[i]);
+        if (a > peak) peak = a;
+    }
+
+    int16_t* pcm = (int16_t*)malloc(N * sizeof *pcm);
+    if (!pcm) { free(buf); return 5; }
+    double gain = (peak > 1e-12) ? 0.95 / peak : 0.0;
+    for (size_t i = 0; i < N; ++i) {
+        pcm[i] = d2s16(buf[i] * gain);
     }
 
     int rc = wav_write(filepath, pcm, N);
     free(pcm);
+    free(buf);
     return rc;
 }
