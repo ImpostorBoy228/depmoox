@@ -73,7 +73,7 @@ static inline int16_t d2s16(double v) {
     return (int16_t)(v * 32767.0);
 }
 
-void load_guitar_strings(StringState out[6]) {
+void load_guitar_strings(StringState out[6], DriveFx* fx, double sr) {
     cSON_Obj* root = cSON_evalpoint();
     const cSON_Obj* guitar = cSON_find(root, "guitar");
 
@@ -83,6 +83,17 @@ void load_guitar_strings(StringState out[6]) {
     const int n = atoi(cSON_get(guitar, "n"));
     const double p_exp = atof(cSON_get(guitar, "p_exp"));
     const double x_pickup = atof(cSON_get(guitar, "xp"));
+
+    double drive = 10.0;
+    double level = 0.95;
+    double hpf_hz = 90.0;
+    double lpf_hz = 5200.0;
+    const char* v;
+    v = cSON_get(guitar, "drive"); if (v && v[0]) drive = atof(v);
+    v = cSON_get(guitar, "level"); if (v && v[0]) level = atof(v);
+    v = cSON_get(guitar, "hpf"); if (v && v[0]) hpf_hz = atof(v);
+    v = cSON_get(guitar, "lpf"); if (v && v[0]) lpf_hz = atof(v);
+    if (fx) drivefx_init(fx, sr, drive, level, hpf_hz, lpf_hz);
 
     static const char* names[6] = {"6", "5", "4", "3", "2", "1"}; // low E -> high E
     for (int i = 0; i < 6; ++i) {
@@ -135,7 +146,8 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
 
     StringState strings[6];
     StringCache sc[6];
-    load_guitar_strings(strings);
+    DriveFx fx;
+    load_guitar_strings(strings, &fx, (double)sr);
     for (int i = 0; i < 6; ++i) {
         memset(&sc[i], 0, sizeof sc[i]);
         sc[i].dt = 1.0 / (double)sr;
@@ -144,6 +156,8 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
 
     size_t fade[6] = {0};
     const size_t fade_len = 96;
+
+    const double vel = 1.0;
 
     size_t pos = 0;
     for (int tick = 1; tick <= max_tick; ++tick) {
@@ -177,10 +191,11 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
                     }
                     if (v[0] == 'x') {
                         Fstring_play_fret(&strings[idx], -1, 1.0);
-                        memset(strings[idx].q, 0, sizeof(strings[idx].q));
-                        memset(strings[idx].qdot, 0, sizeof(strings[idx].qdot));
+                        memset(strings[idx].q, 0, sizeof strings[idx].q);
+                        memset(strings[idx].qdot, 0, sizeof strings[idx].qdot);
                     } else {
                         Fstring_play_fret(&strings[idx], atoi(v), 1.0);
+                        Fstring_play_impulse(&strings[idx], atoi(v), 0.5 * vel);
                     }
                     fade[idx] = 0;
                     Fstring_cache_update(&strings[idx], &sc[idx]);
@@ -219,20 +234,18 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         if (a > peak) peak = a;
     }
 
-    const double gaz = 6.0;
-
     int16_t* pcm = (int16_t*)malloc(N * sizeof *pcm);
     if (!pcm) { free(buf); return 5; }
-    double gain = (peak > 1e-12) ? 0.95 / peak : 0.0;
+    double ref = (peak > 1e-12) ? (0.35 / peak) : 0.0;
 
     double peak2 = 0.0;
     for (size_t i = 0; i < N; ++i) {
-        double y = soft_clip(gaz, buf[i] * gain);
+        double y = drivefx_process(&fx, buf[i] * ref);
         buf[i] = y;
         double a = fabs(y);
         if (a > peak2) peak2 = a;
     }
-    double gain2 = (peak2 > 1e-12) ? 0.95 / peak2 : 0.0;
+    double gain2 = (peak2 > 1.0) ? (0.95 / peak2) : 1.0;
     for (size_t i = 0; i < N; ++i) {
         pcm[i] = d2s16(buf[i] * gain2);
     }

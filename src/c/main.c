@@ -40,11 +40,26 @@ int main(void) {
     if (!glfwInit()) return -1;
 
     StringState strings[6];
-    load_guitar_strings(strings);
+    load_guitar_strings(strings, nullptr, 48000.0);
+
+    const cSON_Obj* info = cSON_find(song, "info");
+    const cSON_Obj* song_ticks = cSON_find(song, "ticks");
+    const int song_bpm = (info) ? atoi(cSON_get(info, "bpm")) : 0;
+    const int song_tpb = (info) ? atoi(cSON_get(info, "tpb")) : 0;
+    const double song_sec_per_tick = (song_bpm > 0 && song_tpb > 0) ? (60.0 / ((double)song_bpm * (double)song_tpb)) : 0.0;
+    static const char* song_string_keys[6] = {"6", "5", "4", "3", "2", "1"};
+    int song_last_tick = 0;
+    double song_t0 = 0.0;
+    int song_t0_set = 0;
+    for (int i = 0; i < 6; ++i) {
+        memset(strings[i].q, 0, sizeof strings[i].q);
+        memset(strings[i].qdot, 0, sizeof strings[i].qdot);
+    }
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_SAMPLES, 4);
 
     GLFWwindow* window = glfwCreateWindow(WIDTH, HEIGHT, "fuck you", NULL, NULL);
     if (!window) {
@@ -63,6 +78,7 @@ int main(void) {
 
     glfwGetFramebufferSize(window, &g_fb_width, &g_fb_height);
     glViewport(0, 0, g_fb_width, g_fb_height);
+    glEnable(GL_MULTISAMPLE);
 
     GLuint program = create_program_from_files("src/shaders/vertex.glsl", "src/shaders/fragment.glsl");
     if (!program) {
@@ -91,7 +107,7 @@ int main(void) {
 
     int proj_width = -1;
     int proj_height = -1;
-    double last_t = glfwGetTime() / 10.0;
+    double last_t = glfwGetTime();
 
     while (!glfwWindowShouldClose(window)) {
         if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
@@ -113,9 +129,40 @@ int main(void) {
         glClearColor(0.0, 0.0f, 0.0f, 0.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        double t = glfwGetTime() / 10.0; // s
+        double t = glfwGetTime(); // s
         double dt = t - last_t;
         last_t = t;
+
+        if (song_sec_per_tick > 0.0 && song_ticks) {
+            if (!song_t0_set) {
+                song_t0 = t;
+                song_t0_set = 1;
+            }
+            double song_time = t - song_t0;
+            int cur_tick = (int)(song_time / song_sec_per_tick) + 1;
+            if (cur_tick < 1) cur_tick = 1;
+            while (song_last_tick < cur_tick) {
+                song_last_tick++;
+                char key[16];
+                snprintf(key, sizeof key, "%d", song_last_tick);
+                const cSON_Obj* tick_obj = cSON_find(song_ticks, key);
+                if (!tick_obj) continue;
+                const cSON_Obj* ss = cSON_find(tick_obj, "strings");
+                if (!ss) continue;
+                for (int i = 0; i < 6; ++i) {
+                    const char* v = cSON_get(ss, song_string_keys[i]);
+                    if (!v || v[0] == '\0') continue;
+                    if (v[0] == 'x') {
+                        Fstring_play_fret(&strings[i], -1, 1.0);
+                        memset(strings[i].q, 0, sizeof strings[i].q);
+                        memset(strings[i].qdot, 0, sizeof strings[i].qdot);
+                    } else {
+                        Fstring_play_fret(&strings[i], atoi(v), 1.0);
+                    }
+                }
+            }
+        }
+
         if (dt > 0.0) {
             for (int n = 0; n < 6; ++n) {
                 Fstring_step(&strings[n], dt);
