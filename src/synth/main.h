@@ -8,8 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 #define son😭😭😭😭
-#include "../submodules/son/src/cSON.h"
-#include "../SONEVAL.ass"
+#include "../../submodules/son/src/cSON.h"
+#include "../../SONEVAL.ass"
 
 enum { MODES = 64 };
 
@@ -140,7 +140,6 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
                     } else {
                         Fstring_play_fret(&strings[6 - s], atoi(v), 1.0);
                     }
-                    fade[6 - s] = 0;
                 }
             }
         }

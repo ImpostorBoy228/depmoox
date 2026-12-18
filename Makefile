@@ -7,8 +7,8 @@ FLIBS := -lgfortran
 LDLIBS := -lglfw -lGL -ldl -lm
 
 TARGET := depmoox
-SRCS := src/main.c include/glad/glad.c
-FSRCS := src/string.f90
+SRCS := src/c/main.c include/glad/glad.c
+FSRCS := src/synth/string.f90
 OBJS := $(patsubst %.c,build/%.o,$(SRCS)) $(patsubst %.f90,build/%.o,$(FSRCS))
 DEPS := $(OBJS:.o=.d)
 
@@ -47,11 +47,11 @@ tests: $(TEST_BINS)
 
 build/tests/test_common: tests/test_common.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -Isrc -o $@ $< -lm
+	$(CC) $(CFLAGS) -Isrc/c -o $@ $< -lm
 
-build/tests/test_string: tests/test_string.c build/src/string.o
+build/tests/test_string: tests/test_string.c build/src/synth/string.o
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -Isrc -o $@ $^ $(FLIBS) -lm
+	$(CC) $(CFLAGS) -Isrc/c -Isrc/synth -o $@ $^ $(FLIBS) -lm
 
 run: $(TARGET)
 	./$(TARGET)

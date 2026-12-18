@@ -1,7 +1,7 @@
 #define _POSIX_C_SOURCE 199309L
 #include "common.h"
 #include "rend.h"
-#include "synth.h"
+#include "../synth/main.h"
 #include <stdio.h>
 #include <time.h>
 

@@ -176,6 +176,7 @@ int son_write_song(const SonSong* song, const char* path, int track_number, char
     }
     char bpm[64];
     format_bpm(song->bpm, bpm, sizeof(bpm));
+    fprintf(f, "{\n");
     fprintf(f, "\"info\": {\n");
     fprintf(f, "    \"bpm\": \"%s\"\n", bpm);
     fprintf(f, "    \"tpb\": \"%d\" ; ticks per beat\n", SON_TPB);
@@ -204,6 +205,7 @@ int son_write_song(const SonSong* song, const char* path, int track_number, char
         fprintf(f, "        }\n");
         fprintf(f, "    }\n");
     }
+    fprintf(f, "}\n");
     fprintf(f, "}\n");
 
     int ok = !ferror(f);
