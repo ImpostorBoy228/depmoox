@@ -10,6 +10,7 @@
 #define son😭😭😭😭
 #include "../../submodules/son/src/cSON.h"
 #include "../../SONEVAL.ass"
+#include "effect.h"
 
 enum { MODES = 64 };
 
@@ -102,13 +103,13 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     const cSON_Obj* info = cSON_find(root, "info");
     const cSON_Obj* ticks = cSON_find(root, "ticks");
     if (!info || !ticks) {
-        return 2;
+        return 7;
     }
 
     const int bpm = atoi(cSON_get(info, "bpm"));
     const int tpb = atoi(cSON_get(info, "tpb"));
     if (bpm <= 0 || tpb <= 0) {
-        return 3;
+        return 6;
     }
 
     const int sr = 48000;
@@ -129,7 +130,7 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     const size_t N = (size_t)max_tick * spt + tail;
     double* buf = (double*)calloc(N, sizeof *buf);
     if (!buf) {
-        return 5;
+        return 9;
     }
 
     StringState strings[6];
@@ -142,10 +143,11 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     }
 
     size_t fade[6] = {0};
-    const size_t fade_len = 240;
+    const size_t fade_len = 480;
 
     size_t pos = 0;
     for (int tick = 1; tick <= max_tick; ++tick) {
+        size_t k = 0;
         char key[16];
         snprintf(key, sizeof key, "%d", tick);
         const cSON_Obj* t = cSON_find(ticks, key);
@@ -161,6 +163,21 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
                     if (v[0] == 'x') {
                         Fstring_play_fret(&strings[idx], -1, 1.0);
                     } else {
+                        if (sc[idx].active) {
+                            for (size_t fo = 0; fo < fade_len && k < spt && pos < N; ++fo, ++k, ++pos) {
+                                double mix = 0.0;
+                                for (int i = 0; i < 6; ++i) {
+                                    if (!sc[i].active) continue;
+                                    double env;
+                                    if (i == idx) env = 1.0 - (double)fo / (double)fade_len;
+                                    else env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
+                                    mix += Fstring_output_fast(&strings[i], &sc[i]) * env;
+                                    Fstring_step_fast(&strings[i], &sc[i]);
+                                    if (i != idx && fade[i] < fade_len) fade[i]++;
+                                }
+                                buf[pos] = mix;
+                            }
+                        }
                         Fstring_play_fret(&strings[idx], atoi(v), 1.0);
                         fade[idx] = 0;
                     }
@@ -169,7 +186,7 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
             }
         }
 
-        for (size_t k = 0; k < spt && pos < N; ++k, ++pos) {
+        for (; k < spt && pos < N; ++k, ++pos) {
             double mix = 0.0;
             for (int i = 0; i < 6; ++i) {
                 if (!sc[i].active) continue;
@@ -200,11 +217,22 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         if (a > peak) peak = a;
     }
 
+    const double gaz = 6.0;
+
     int16_t* pcm = (int16_t*)malloc(N * sizeof *pcm);
     if (!pcm) { free(buf); return 5; }
     double gain = (peak > 1e-12) ? 0.95 / peak : 0.0;
+
+    double peak2 = 0.0;
     for (size_t i = 0; i < N; ++i) {
-        pcm[i] = d2s16(buf[i] * gain);
+        double y = soft_clip(gaz, buf[i] * gain);
+        buf[i] = y;
+        double a = fabs(y);
+        if (a > peak2) peak2 = a;
+    }
+    double gain2 = (peak2 > 1e-12) ? 0.95 / peak2 : 0.0;
+    for (size_t i = 0; i < N; ++i) {
+        pcm[i] = d2s16(buf[i] * gain2);
     }
 
     int rc = wav_write(filepath, pcm, N);
