@@ -4,3 +4,4 @@ build/
 *.wav
 vec*
 song.son
+src/neural/target
