@@ -30,12 +30,28 @@ typedef struct {
     double gamma[MODES];
 } StringState;
 
+typedef struct {
+    double dt; // 1/48000
+    double sin_xp[MODES];
+    double e[MODES];
+    double co[MODES];
+    double si[MODES];
+    double inv_wd[MODES];
+    int32_t mode_crit[MODES];
+    int32_t has_crit;
+    int32_t active;
+    double energy;
+} StringCache;
+
 extern void Fstring_pluck(StringState* s, double c, double x0, double h, double damping, double p_exp);
 extern void Fstring_play_impulse(StringState* s, int fret, double J);
 extern void Fstring_play_fret(StringState* s, int fret, double vel);
 extern void Fstring_step(StringState* s, double dt);
 extern double Fstring_output(const StringState* s);
 extern void Fstring_mute(StringState* s, double mult);
+extern void Fstring_cache_update(const StringState* s, StringCache* sc);
+extern void Fstring_step_fast(StringState* s, StringCache* sc);
+extern double Fstring_output_fast(const StringState* s, const StringCache* sc);
 
 void string_init(StringState* s, int n, double L_open, double c, double x0, double h_default, double damping, double p_exp, double x_pickup) {
     memset(s, 0, sizeof *s);
@@ -117,7 +133,13 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     }
 
     StringState strings[6];
+    StringCache sc[6];
     load_guitar_strings(strings);
+    for (int i = 0; i < 6; ++i) {
+        memset(&sc[i], 0, sizeof sc[i]);
+        sc[i].dt = 1.0 / (double)sr;
+        Fstring_cache_update(&strings[i], &sc[i]);
+    }
 
     size_t fade[6] = {0};
     const size_t fade_len = 240;
@@ -135,11 +157,13 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
                     snprintf(sk, sizeof sk, "%d", s);
                     const char* v = cSON_get(ss, sk);
                     if (!v || v[0] == '\0') continue;
+                    int idx = 6 - s;
                     if (v[0] == 'x') {
-                        Fstring_play_fret(&strings[6 - s], -1, 1.0);
+                        Fstring_play_fret(&strings[idx], -1, 1.0);
                     } else {
-                        Fstring_play_fret(&strings[6 - s], atoi(v), 1.0);
+                        Fstring_play_fret(&strings[idx], atoi(v), 1.0);
                     }
+                    Fstring_cache_update(&strings[idx], &sc[idx]);
                 }
             }
         }
@@ -147,9 +171,10 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         for (size_t k = 0; k < spt && pos < N; ++k, ++pos) {
             double mix = 0.0;
             for (int i = 0; i < 6; ++i) {
+                if (!sc[i].active) continue;
                 double env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
-                mix += Fstring_output(&strings[i]) * env;
-                Fstring_step(&strings[i], 1.0 / (double)sr);
+                mix += Fstring_output_fast(&strings[i], &sc[i]) * env;
+                Fstring_step_fast(&strings[i], &sc[i]);
                 if (fade[i] < fade_len) fade[i]++;
             }
             buf[pos] = mix;
@@ -159,9 +184,10 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     while (pos < N) {
         double mix = 0.0;
         for (int i = 0; i < 6; ++i) {
+            if (!sc[i].active) continue;
             double env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
-            mix += Fstring_output(&strings[i]) * env;
-            Fstring_step(&strings[i], 1.0 / (double)sr);
+            mix += Fstring_output_fast(&strings[i], &sc[i]) * env;
+            Fstring_step_fast(&strings[i], &sc[i]);
             if (fade[i] < fade_len) fade[i]++;
         }
         buf[pos++] = mix;

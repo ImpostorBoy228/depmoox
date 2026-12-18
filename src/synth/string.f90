@@ -21,6 +21,19 @@ module string
         real(c_double) :: omega(MODES) ! modal angular frequencies (rad/s)
         real(c_double) :: gamma(MODES) ! modal damping rates (1/s)
     end type StringState
+
+    type, bind(c) :: StringCache
+        real(c_double) :: dt
+        real(c_double) :: sin_xp(MODES)
+        real(c_double) :: e(MODES)
+        real(c_double) :: co(MODES)
+        real(c_double) :: si(MODES)
+        real(c_double) :: inv_wd(MODES)
+        integer(c_int) :: mode_crit(MODES)
+        integer(c_int) :: has_crit
+        integer(c_int) :: active
+        real(c_double) :: energy
+    end type StringCache
 contains
     subroutine Fstring_pluck(s, c, x0, h, damping, p_exp) bind(c, name="Fstring_pluck")
         type(StringState), intent(inout) :: s
@@ -38,6 +51,12 @@ contains
             s%qdot(i) = 0.0_dp
             s%omega(i) = w
             s%gamma(i) = g
+        end do
+        do i = s%n + 1, MODES
+            s%q(i) = 0.0_dp
+            s%qdot(i) = 0.0_dp
+            s%omega(i) = 0.0_dp
+            s%gamma(i) = 0.0_dp
         end do
     end subroutine
 
@@ -97,15 +116,21 @@ contains
         integer(c_int), intent(in), value :: fret
         real(c_double), intent(in), value :: J
 
-        real(dp) :: L_old, L_fretted, x_eff
+        real(dp) :: L_old, L_fretted, x_eff, ratio
         integer :: i
+
+        if (fret < 0) then
+            call Fstring_mute(s, 100.0_dp)
+            return
+        end if
 
         L_old = s%L
         L_fretted = s%L_open / (2.0_dp ** (real(fret, dp) / 12.0_dp))
         s%L = L_fretted
         call reproject_modes(s, L_old)
 
-        x_eff = s%x0
+        ratio = s%x0 / s%L_open
+        x_eff = ratio * s%L
         if (x_eff >= s%L * 0.95_dp) x_eff = s%L * 0.95_dp
         if (x_eff <= 0.0_dp) x_eff = s%L * 0.5_dp
 
@@ -118,9 +143,9 @@ contains
     subroutine Fstring_play_fret(s, fret, vel) bind(c, name="Fstring_play_fret")
         type(StringState), intent(inout) :: s
         integer(c_int), intent(in), value :: fret
-        real(c_double), intent(in), value :: vel     ! 0..1, default 1.0
+        real(c_double), intent(in), value :: vel
 
-        real(dp) :: L_fretted, x0_eff, h_eff
+        real(dp) :: L_fretted, x0_eff, h_eff, ratio
 
         if (fret < 0) then
             call Fstring_mute(s, 100.0_dp)
@@ -128,13 +153,62 @@ contains
         end if
 
         L_fretted = s%L_open / (2.0_dp ** (real(fret, dp) / 12.0_dp))
-        x0_eff = s%x0
+        ratio = s%x0 / s%L_open
+        x0_eff = ratio * L_fretted
         if (x0_eff >= L_fretted * 0.95_dp) x0_eff = L_fretted * 0.95_dp
+        if (x0_eff <= 0.0_dp) x0_eff = L_fretted * 0.5_dp
 
         s%L = L_fretted
         h_eff = s%h_default * vel
 
         call Fstring_pluck(s, s%c, x0_eff, h_eff, s%damping, s%p_exp)
+    end subroutine
+
+    subroutine Fstring_cache_update(s, sc) bind(c, name="Fstring_cache_update")
+        type(StringState), intent(in) :: s
+        type(StringCache), intent(inout) :: sc
+        integer :: i
+        real(dp) :: w, g, wd, dtv, en
+
+        dtv = sc%dt
+        sc%has_crit = 0
+        en = 0.0_dp
+        do i = 1, s%n
+            sc%sin_xp(i) = sin(real(i,dp) * PI * s%x_pickup / s%L)
+            w = s%omega(i)
+            g = s%gamma(i)
+            sc%e(i) = exp(-g * dtv)
+            if (w > g) then
+                wd = sqrt(w*w - g*g)
+                sc%co(i) = cos(wd * dtv)
+                sc%si(i) = sin(wd * dtv)
+                sc%inv_wd(i) = 1.0_dp / wd
+                sc%mode_crit(i) = 0
+            else if (w < g) then
+                wd = sqrt(g*g - w*w)
+                sc%co(i) = cosh(wd * dtv)
+                sc%si(i) = sinh(wd * dtv)
+                sc%inv_wd(i) = 1.0_dp / wd
+                sc%mode_crit(i) = 0
+            else
+                sc%co(i) = 1.0_dp
+                sc%si(i) = 0.0_dp
+                sc%inv_wd(i) = 0.0_dp
+                sc%mode_crit(i) = 1
+                sc%has_crit = 1
+            end if
+            en = en + s%q(i) * s%q(i)
+        end do
+        do i = s%n + 1, MODES
+            sc%sin_xp(i) = 0.0_dp
+            sc%e(i) = 0.0_dp
+            sc%co(i) = 0.0_dp
+            sc%si(i) = 0.0_dp
+            sc%inv_wd(i) = 0.0_dp
+            sc%mode_crit(i) = 0
+        end do
+        sc%energy = en
+        sc%active = 1
     end subroutine
 
     subroutine Fstring_step(s, dt) bind(c, name="Fstring_step")
@@ -171,6 +245,56 @@ contains
         end do
     end subroutine
 
+    subroutine Fstring_step_fast(s, sc) bind(c, name="Fstring_step_fast")
+        type(StringState), intent(inout) :: s
+        type(StringCache), intent(inout) :: sc
+        integer :: i
+        real(dp) :: w, g, q, qd, e, co, si, invwd, en, qn, qdn, dtv
+
+        dtv = sc%dt
+        en = 0.0_dp
+        if (sc%has_crit == 0) then
+            do i = 1, s%n
+                w = s%omega(i)
+                g = s%gamma(i)
+                q = s%q(i)
+                qd = s%qdot(i)
+                e = sc%e(i)
+                co = sc%co(i)
+                si = sc%si(i)
+                invwd = sc%inv_wd(i)
+                qn = e * (q * co + (qd + g*q) * invwd * si)
+                qdn = e * (qd * co - (g*qd + w*w*q) * invwd * si)
+                s%q(i) = qn
+                s%qdot(i) = qdn
+                en = en + qn * qn
+            end do
+        else
+            do i = 1, s%n
+                w = s%omega(i)
+                g = s%gamma(i)
+                q = s%q(i)
+                qd = s%qdot(i)
+                e = sc%e(i)
+                if (sc%mode_crit(i) == 0) then
+                    co = sc%co(i)
+                    si = sc%si(i)
+                    invwd = sc%inv_wd(i)
+                    qn = e * (q * co + (qd + g*q) * invwd * si)
+                    qdn = e * (qd * co - (g*qd + w*w*q) * invwd * si)
+                else
+                    qn = e * (q + (qd + g*q) * dtv)
+                    qdn = e * (qd - g * (qd + g*q) * dtv)
+                end if
+                s%q(i) = qn
+                s%qdot(i) = qdn
+                en = en + qn * qn
+            end do
+        end if
+        sc%energy = en
+        if (en < 1.0e-20_dp) sc%active = 0
+    end subroutine
+
     function Fstring_output(s) result(res) bind(c, name="Fstring_output")
         type(StringState), intent(in) :: s
         real(c_double) :: res
@@ -182,13 +306,25 @@ contains
         end do
     end function
 
+    function Fstring_output_fast(s, sc) result(res) bind(c, name="Fstring_output_fast")
+        type(StringState), intent(in) :: s
+        type(StringCache), intent(in) :: sc
+        real(c_double) :: res
+        integer :: i
+
+        res = 0.0_c_double
+        do i = 1, s%n
+            res = res + s%q(i) * sc%sin_xp(i)
+        end do
+    end function
+
     subroutine Fstring_mute(s, mult) bind(c, name="Fstring_mute")
         type(StringState), intent(inout) :: s
         real(c_double), intent(in), value :: mult
         integer :: i
 
         do i = 1, s%n
-            s%gamma(i) = s%gamma(i) * mult
+            s%gamma(i) = s%damping * real(i,dp)**s%p_exp * mult
         end do
     end subroutine
 
