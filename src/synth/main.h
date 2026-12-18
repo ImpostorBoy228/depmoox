@@ -162,6 +162,7 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
                         Fstring_play_fret(&strings[idx], -1, 1.0);
                     } else {
                         Fstring_play_fret(&strings[idx], atoi(v), 1.0);
+                        fade[idx] = 0;
                     }
                     Fstring_cache_update(&strings[idx], &sc[idx]);
                 }
