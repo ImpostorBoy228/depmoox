@@ -143,7 +143,7 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     }
 
     size_t fade[6] = {0};
-    const size_t fade_len = 480;
+    const size_t fade_len = 96;
 
     size_t pos = 0;
     for (int tick = 1; tick <= max_tick; ++tick) {
@@ -160,27 +160,29 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
                     const char* v = cSON_get(ss, sk);
                     if (!v || v[0] == '\0') continue;
                     int idx = 6 - s;
+                    if (sc[idx].active) {
+                        for (size_t fo = 0; fo < fade_len && k < spt && pos < N; ++fo, ++k, ++pos) {
+                            double mix = 0.0;
+                            for (int i = 0; i < 6; ++i) {
+                                if (!sc[i].active) continue;
+                                double env;
+                                if (i == idx) env = 1.0 - (double)fo / (double)fade_len;
+                                else env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
+                                mix += Fstring_output_fast(&strings[i], &sc[i]) * env;
+                                Fstring_step_fast(&strings[i], &sc[i]);
+                                if (i != idx && fade[i] < fade_len) fade[i]++;
+                            }
+                            buf[pos] = mix;
+                        }
+                    }
                     if (v[0] == 'x') {
                         Fstring_play_fret(&strings[idx], -1, 1.0);
+                        memset(strings[idx].q, 0, sizeof(strings[idx].q));
+                        memset(strings[idx].qdot, 0, sizeof(strings[idx].qdot));
                     } else {
-                        if (sc[idx].active) {
-                            for (size_t fo = 0; fo < fade_len && k < spt && pos < N; ++fo, ++k, ++pos) {
-                                double mix = 0.0;
-                                for (int i = 0; i < 6; ++i) {
-                                    if (!sc[i].active) continue;
-                                    double env;
-                                    if (i == idx) env = 1.0 - (double)fo / (double)fade_len;
-                                    else env = (fade[i] < fade_len) ? (double)fade[i] / (double)fade_len : 1.0;
-                                    mix += Fstring_output_fast(&strings[i], &sc[i]) * env;
-                                    Fstring_step_fast(&strings[i], &sc[i]);
-                                    if (i != idx && fade[i] < fade_len) fade[i]++;
-                                }
-                                buf[pos] = mix;
-                            }
-                        }
                         Fstring_play_fret(&strings[idx], atoi(v), 1.0);
-                        fade[idx] = 0;
                     }
+                    fade[idx] = 0;
                     Fstring_cache_update(&strings[idx], &sc[idx]);
                 }
             }

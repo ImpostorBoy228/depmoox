@@ -31,7 +31,6 @@ int main(void) {
     }
 
     printf("%d\n", synth_son(song, "idk.wav"));
-    cSON_free(song);
 
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec - start.tv_sec) +

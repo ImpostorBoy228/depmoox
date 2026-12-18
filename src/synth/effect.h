@@ -2,5 +2,9 @@
 #include <math.h>
 
 double soft_clip(double gaz, double x) {
-    return tanh(x * gaz);
+    double y = x * gaz;
+    if (y >= 0.0) {
+        return tanh(y);
+    }
+    return tanh(y * 1.4);
 }
