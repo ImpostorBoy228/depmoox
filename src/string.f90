@@ -6,13 +6,20 @@ module string
     integer, parameter :: MODES = 64
 
     type, bind(c) :: StringState
+        real(c_double) :: L_open ! open string length (m)
+        real(c_double) :: c ! wave speed (m/s)
+        real(c_double) :: x0 ! pluck position from bridge (m)
+        real(c_double) :: h_default ! default pluck displacement (m)
+        real(c_double) :: damping ! damping coefficient
+        real(c_double) :: p_exp ! damping exponent by mode
         integer(c_int) :: n ! number of active modes
-        real(c_double) :: L ! string length (m)
+
+        real(c_double) :: L ! current sounding length (m)
         real(c_double) :: x_pickup ! pickup/evaluation position from bridge (m)
         real(c_double) :: q(MODES) ! modal displacements
         real(c_double) :: qdot(MODES) ! modal velocities
-        real(c_double) :: omega(MODES) ! modal angular frequencies
-        real(c_double) :: gamma(MODES) ! modal damping rates
+        real(c_double) :: omega(MODES) ! modal angular frequencies (rad/s)
+        real(c_double) :: gamma(MODES) ! modal damping rates (1/s)
     end type StringState
 contains
     subroutine Fstring_pluck(s, c, x0, h, damping, p_exp) bind(c, name="Fstring_pluck")
@@ -34,15 +41,100 @@ contains
         end do
     end subroutine
 
-    subroutine Fstring_pluck_impulse(s, x_pluck, J) bind(c, name="Fstring_pluck_impulse")
+    subroutine reproject_modes(s, L_old)
         type(StringState), intent(inout) :: s
-        real(c_double), intent(in), value :: x_pluck, J
+        real(dp), intent(in) :: L_old
+        integer :: i, m, k, npts
+        real(dp) :: L_new, L_int, dx, x, y, yd, w
+        real(dp) :: qnew(MODES), qdnew(MODES)
+
+        L_new = s%L
+        if (L_old <= 0.0_dp .or. L_new <= 0.0_dp) return
+        if (abs(L_new - L_old) < 1.0e-12_dp) then
+            do i = 1, s%n
+                s%omega(i) = real(i,dp) * PI * s%c / L_new
+                s%gamma(i) = s%damping * real(i,dp)**s%p_exp
+            end do
+            return
+        end if
+
+        L_int = L_old
+        if (L_new < L_int) L_int = L_new
+        npts = 256
+        dx = L_int / real(npts, dp)
+
+        do m = 1, s%n
+            qnew(m) = 0.0_dp
+            qdnew(m) = 0.0_dp
+        end do
+
+        do k = 1, npts - 1
+            x = real(k, dp) * dx
+            y = 0.0_dp
+            yd = 0.0_dp
+            do i = 1, s%n
+                w = sin(real(i,dp) * PI * x / L_old)
+                y = y + s%q(i) * w
+                yd = yd + s%qdot(i) * w
+            end do
+            do m = 1, s%n
+                w = sin(real(m,dp) * PI * x / L_new)
+                qnew(m) = qnew(m) + y * w
+                qdnew(m) = qdnew(m) + yd * w
+            end do
+        end do
+
+        do m = 1, s%n
+            s%q(m) = (2.0_dp / L_new) * qnew(m) * dx
+            s%qdot(m) = (2.0_dp / L_new) * qdnew(m) * dx
+            s%omega(m) = real(m,dp) * PI * s%c / L_new
+            s%gamma(m) = s%damping * real(m,dp)**s%p_exp
+        end do
+    end subroutine
+
+    subroutine Fstring_play_impulse(s, fret, J) bind(c, name="Fstring_play_impulse")
+        type(StringState), intent(inout) :: s
+        integer(c_int), intent(in), value :: fret
+        real(c_double), intent(in), value :: J
+
+        real(dp) :: L_old, L_fretted, x_eff
         integer :: i
+
+        L_old = s%L
+        L_fretted = s%L_open / (2.0_dp ** (real(fret, dp) / 12.0_dp))
+        s%L = L_fretted
+        call reproject_modes(s, L_old)
+
+        x_eff = s%x0
+        if (x_eff >= s%L * 0.95_dp) x_eff = s%L * 0.95_dp
+        if (x_eff <= 0.0_dp) x_eff = s%L * 0.5_dp
 
         do i = 1, s%n
             s%qdot(i) = s%qdot(i) + &
-                (2.0_dp * J / s%L) * sin(real(i,dp) * PI * x_pluck / s%L)
+                (2.0_dp * J / s%L) * sin(real(i,dp) * PI * x_eff / s%L)
         end do
+    end subroutine
+
+    subroutine Fstring_play_fret(s, fret, vel) bind(c, name="Fstring_play_fret")
+        type(StringState), intent(inout) :: s
+        integer(c_int), intent(in), value :: fret
+        real(c_double), intent(in), value :: vel     ! 0..1, default 1.0
+
+        real(dp) :: L_fretted, x0_eff, h_eff
+
+        if (fret < 0) then
+            call Fstring_mute(s, 100.0_dp)
+            return
+        end if
+
+        L_fretted = s%L_open / (2.0_dp ** (real(fret, dp) / 12.0_dp))
+        x0_eff = s%x0
+        if (x0_eff >= L_fretted * 0.95_dp) x0_eff = L_fretted * 0.95_dp
+
+        s%L = L_fretted
+        h_eff = s%h_default * vel
+
+        call Fstring_pluck(s, s%c, x0_eff, h_eff, s%damping, s%p_exp)
     end subroutine
 
     subroutine Fstring_step(s, dt) bind(c, name="Fstring_step")

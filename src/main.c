@@ -25,7 +25,12 @@ int main(void) {
     struct timespec start, end;
     clock_gettime(CLOCK_MONOTONIC, &start);
 
-    printf("%d\n", synth("idk.wav"));
+    cSON_Obj* song = nullptr;
+    if (!cSON_parse(&song, "song.son")) {
+        return 1;
+    }
+
+    printf("%d\n", synth_son(song, "idk.wav"));
 
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec - start.tv_sec) +

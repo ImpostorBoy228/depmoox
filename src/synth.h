@@ -14,7 +14,14 @@
 enum { MODES = 64 };
 
 typedef struct {
+    double L_open;
+    double c;
+    double x0;
+    double h_default;
+    double damping;
+    double p_exp;
     int32_t n;
+
     double L;
     double x_pickup;
     double q[MODES];
@@ -24,15 +31,22 @@ typedef struct {
 } StringState;
 
 extern void Fstring_pluck(StringState* s, double c, double x0, double h, double damping, double p_exp);
-extern void Fstring_pluck_impulse(StringState* s, double x_pluck, double J);
+extern void Fstring_play_impulse(StringState* s, int fret, double J);
+extern void Fstring_play_fret(StringState* s, int fret, double vel);
 extern void Fstring_step(StringState* s, double dt);
 extern double Fstring_output(const StringState* s);
 extern void Fstring_mute(StringState* s, double mult);
 
-void string_init(StringState* s, int n, double L, double x_pickup) {
+void string_init(StringState* s, int n, double L_open, double c, double x0, double h_default, double damping, double p_exp, double x_pickup) {
     memset(s, 0, sizeof *s);
+    s->L_open = L_open;
+    s->c = c;
+    s->x0 = x0;
+    s->h_default = h_default;
+    s->damping = damping;
+    s->p_exp = p_exp;
     s->n = (MODES < n) ? MODES : n;
-    s->L = L;
+    s->L = L_open;
     s->x_pickup = x_pickup;
 }
 
@@ -59,32 +73,94 @@ void load_guitar_strings(StringState out[6]) {
         const double freq = atof(cSON_get(s, "freq"));
         const double damping = atof(cSON_get(s, "d"));
         StringState* o = &out[i];
-        string_init(o, n, L, x_pickup);
-        Fstring_pluck(o, 2.0 * L * freq, x0, h, damping, p_exp);
+        double c = 2.0 * L * freq;
+        string_init(o, n, L, c, x0, h, damping, p_exp, x_pickup);
+        Fstring_pluck(o, c, x0, h, damping, p_exp);
     }
 }
 
 int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
-    /// TODO
-    FILE* f = fopen(filepath, "wb");
+    if (!o) return 8;
+    cSON_Obj* root = o;
+
+    const cSON_Obj* info = cSON_find(root, "info");
+    const cSON_Obj* ticks = cSON_find(root, "ticks");
+    if (!info || !ticks) {
+        return 2;
+    }
+
+    const int bpm = atoi(cSON_get(info, "bpm"));
+    const int tpb = atoi(cSON_get(info, "tpb"));
+    if (bpm <= 0 || tpb <= 0) {
+        return 3;
+    }
+
+    const int sr = 48000;
+    const size_t spt = (size_t)((double)sr * 60.0 / ((double)bpm * (double)tpb));
+    if (spt == 0) {
+        return 4;
+    }
+
+    int max_tick = 0;
+    for (const cSON_Obj* t = ticks->child; t; t = t->next) {
+        if (t->key) {
+            int n = atoi(t->key);
+            if (n > max_tick) max_tick = n;
+        }
+    }
+
+    const size_t tail = (size_t)sr * 2;
+    const size_t N = (size_t)max_tick * spt + tail;
+    int16_t* pcm = calloc(N, sizeof *pcm);
+    if (!pcm) {
+        return 5;
+    }
 
     StringState strings[6];
     load_guitar_strings(strings);
 
-    const int SF = 48'000;
-    const size_t N = (size_t)10 * SF;
-    double* buf = calloc(N, sizeof *buf);
-
-    for (size_t k = 0; k<N; ++k) {
-        double mix = 0.0;
-        for (int o = 0; o<6; ++o) {
-            mix += Fstring_output(&strings[o]);
-            Fstring_step(&strings[o], 1.0 / SF);
+    size_t pos = 0;
+    for (int tick = 1; tick <= max_tick; ++tick) {
+        char key[16];
+        snprintf(key, sizeof key, "%d", tick);
+        const cSON_Obj* t = cSON_find(ticks, key);
+        if (t) {
+            const cSON_Obj* ss = cSON_find(t, "strings");
+            if (ss) {
+                for (int s = 1; s <= 6; ++s) {
+                    char sk[4];
+                    snprintf(sk, sizeof sk, "%d", s);
+                    const char* v = cSON_get(ss, sk);
+                    if (!v || v[0] == '\0') continue;
+                    if (v[0] == 'x') {
+                        Fstring_play_fret(&strings[6 - s], -1, 1.0);
+                    } else {
+                        Fstring_play_fret(&strings[6 - s], atoi(v), 1.0);
+                    }
+                }
+            }
         }
-        buf[k] = mix;
+
+        for (size_t k = 0; k < spt && pos < N; ++k, ++pos) {
+            double mix = 0.0;
+            for (int i = 0; i < 6; ++i) {
+                mix += Fstring_output(&strings[i]);
+                Fstring_step(&strings[i], 1.0 / (double)sr);
+            }
+            pcm[pos] = d2s16(mix);
+        }
     }
 
-    free(buf);
-    fclose(f);
-    return 0;
+    while (pos < N) {
+        double mix = 0.0;
+        for (int i = 0; i < 6; ++i) {
+            mix += Fstring_output(&strings[i]);
+            Fstring_step(&strings[i], 1.0 / (double)sr);
+        }
+        pcm[pos++] = d2s16(mix);
+    }
+
+    int rc = wav_write(filepath, pcm, N);
+    free(pcm);
+    return rc;
 }
