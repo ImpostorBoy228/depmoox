@@ -32,7 +32,7 @@ typedef struct {
 } StringState;
 
 typedef struct {
-    double dt; // 1/48000
+    double dt; // 1/sr
     double sin_xp[MODES];
     double e[MODES];
     double co[MODES];
@@ -118,26 +118,30 @@ static inline int synth_buf_reserve(double** buf, size_t* cap, size_t need) {
     return 0;
 }
 
-int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
-    if (!o) return 8;
+int16_t* synth_son(cSON_Obj* o, const char* filepath, size_t* out_len) { // BLACKBOX
+    if (!o) exit(5);
+        // return 8;
     cSON_Obj* root = o;
 
     const cSON_Obj* info = cSON_find(root, "info");
     const cSON_Obj* ticks = cSON_find(root, "ticks");
     if (!info || !ticks) {
-        return 7;
+        // return 7;
+        exit(7);
     }
 
     int bpm = atoi(cSON_get(info, "bpm"));
     const int tpb = atoi(cSON_get(info, "tpb"));
     if (bpm <= 0 || tpb <= 0) {
-        return 6;
+        // return 6;
+        exit(6);
     }
 
-    const int sr = 48000;
+    const int sr = 24000;
     size_t spt = (size_t)((double)sr * 60.0 / ((double)bpm * (double)tpb));
     if (spt == 0) {
-        return 4;
+        // return 4;
+        exit(4);
     }
 
     int max_tick = 0;
@@ -152,7 +156,8 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     size_t cap = (size_t)max_tick * spt + tail;
     double* buf = (double*)calloc(cap, sizeof *buf);
     if (!buf) {
-        return 9;
+        // return 9;
+        exit(9);
     }
 
     StringState strings[6];
@@ -189,7 +194,8 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
         }
         if (synth_buf_reserve(&buf, &cap, pos + spt) != 0) {
             free(buf);
-            return 9;
+            // return 19;
+            exit(19);
         }
         if (ss) {
             for (int s = 1; s <= 6; ++s) {
@@ -242,7 +248,8 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     const size_t tail_end = pos + tail;
     if (synth_buf_reserve(&buf, &cap, tail_end) != 0) {
         free(buf);
-        return 9;
+        // return 29;
+        exit(29);
     }
     while (pos < tail_end) {
         double mix = 0.0;
@@ -264,7 +271,11 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     }
 
     int16_t* pcm = (int16_t*)malloc(N * sizeof *pcm);
-    if (!pcm) { free(buf); return 5; }
+    if (!pcm) {
+        free(buf);
+        // return 5;
+        exit(5);
+    }
     double ref = (peak > 1e-12) ? (0.35 / peak) : 0.0;
 
     double peak2 = 0.0;
@@ -280,7 +291,9 @@ int synth_son(cSON_Obj* o, const char* filepath) { // BLACKBOX
     }
 
     int rc = wav_write(filepath, pcm, N);
-    free(pcm);
+    // free(pcm);
     free(buf);
-    return rc;
+    // return rc;
+    if (out_len) *out_len = N;
+    return pcm;
 }

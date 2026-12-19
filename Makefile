@@ -17,6 +17,11 @@ TEST_BINS := build/tests/test_common build/tests/test_string
 SON_DIR := submodules/son
 SONC := $(SON_DIR)/SonCompiler
 
+RUST_DIR := src/neural
+RUST_LIB := $(RUST_DIR)/target/release/libneural.a
+RUST_SRCS := $(RUST_DIR)/Cargo.toml $(RUST_DIR)/Cargo.lock $(wildcard $(RUST_DIR)/src/*.rs)
+RUST_LIBS := -lstdc++ -lgcc_s -lutil -lrt -lpthread -lm -ldl
+
 NUTS:
 	$(MAKE) -B all
 
@@ -26,10 +31,15 @@ sonc:
 soneval: sonc
 	$(SONC) instruments.son SONEVAL.md
 
+rust: $(RUST_LIB)
+
+$(RUST_LIB): $(RUST_SRCS)
+	cargo build --manifest-path $(RUST_DIR)/Cargo.toml --release
+
 all: $(TARGET)
 
-$(TARGET): $(OBJS)
-	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS) $(FLIBS)
+$(TARGET): $(OBJS) $(RUST_LIB)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(RUST_LIB) $(LDLIBS) $(FLIBS) $(RUST_LIBS)
 
 build/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -64,4 +74,4 @@ clean:
 
 -include $(DEPS)
 
-.PHONY: all run compdb clean NUTS tests sonc soneval
+.PHONY: all run compdb clean NUTS tests sonc soneval rust

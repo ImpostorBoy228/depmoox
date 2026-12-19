@@ -1,9 +1,14 @@
 #define _POSIX_C_SOURCE 199309L
+#include <stdint.h>
 #include "common.h"
 #include "rend.h"
 #include "../synth/main.h"
+#include "../neural/main.h"
 #include <stdio.h>
 #include <time.h>
+
+#define GENERATE_AUDIO
+#define STUPID_AI
 
 const int POINTS = 100;
 const int WIDTH = 800;
@@ -22,25 +27,38 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
 }
 
 int main(void) {
-    struct timespec start, end;
-    clock_gettime(CLOCK_MONOTONIC, &start);
-
     cSON_Obj* song = nullptr;
     if (!cSON_parse(&song, "song.son")) {
         return 1;
     }
 
-    printf("%d\n", synth_son(song, "idk.wav"));
+    #ifdef GENERATE_AUDIO
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
+    size_t pcm_len = 0;
+    int16_t* pcm = synth_son(song, "idk.wav", &pcm_len);
 
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec - start.tv_sec) +
                      (end.tv_nsec - start.tv_nsec) / 1e9;
     printf("synth in: %.3f ms\n", elapsed * 1000.0);
+    #endif
 
-    if (!glfwInit()) return -1;
+    #ifdef GENERATE_AUDIO
+    #ifdef STUPID_AI
+    float* base_e = infer_s(pcm, pcm_len);
+    #endif
+    #endif
+
+    if (!glfwInit()) {
+        free(pcm);
+        cSON_free(song);
+        return -1;
+    }
 
     StringState strings[6];
-    load_guitar_strings(strings, nullptr, 48000.0);
+    load_guitar_strings(strings, nullptr, 24000.0);
 
     const cSON_Obj* info = cSON_find(song, "info");
     const cSON_Obj* song_ticks = cSON_find(song, "ticks");
@@ -196,5 +214,7 @@ int main(void) {
     glDeleteVertexArrays(1, &vao);
     glDeleteProgram(program);
     glfwTerminate();
+    free(pcm);
+    cSON_free(song);
     return 0;
 }

@@ -26,7 +26,7 @@ typedef struct {
 #pragma pack(pop)
 
 int wav_write(const char* filepath, const int16_t* pcm, size_t pcm_size) {
-    const uint32_t sample_rate = 48000;
+    const uint32_t sample_rate = 24000;
     const uint8_t num_channels = 1;
     const uint16_t bits_per_sample = 16;
 
