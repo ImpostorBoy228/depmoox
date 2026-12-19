@@ -73,8 +73,12 @@ static inline int16_t d2s16(double v) {
     return (int16_t)(v * 32767.0);
 }
 
+static cSON_Obj* instruments_root(void) {
+    return cSON_evalpoint();
+}
+
 void load_guitar_strings(StringState out[6], DriveFx* fx, double sr) {
-    cSON_Obj* root = cSON_evalpoint();
+    cSON_Obj* root = instruments_root();
     const cSON_Obj* guitar = cSON_find(root, "guitar");
 
     const double L = atof(cSON_get(guitar, "L"));

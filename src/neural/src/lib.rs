@@ -1,9 +1,12 @@
 use anyhow::{Context, Result};
 use ndarray::Array2;
+use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Value;
+use std::collections::HashMap;
 use std::ffi::{CStr, c_char};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 pub fn read_wav(path: &Path) -> Result<Vec<f32>> {
     let mut r =
@@ -31,14 +34,38 @@ pub fn normalize(x: &mut [f32]) {
     }
 }
 
-pub fn load_model(path: &Path) -> Result<Session> {
+fn get_env() -> Result<&'static Environment> {
+    static ENV: OnceLock<Environment> = OnceLock::new();
+    if let Some(env) = ENV.get() {
+        return Ok(env);
+    }
     let env = ort::init().build()?;
-    let session = Session::builder(&env)?
+    Ok(ENV.get_or_init(|| env))
+}
+
+pub fn load_model(path: &Path) -> Result<Session> {
+    let env = get_env()?;
+    let session = Session::builder(env)?
         .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)
         .map_err(|e| anyhow::anyhow!("{e}"))?
         .commit_from_file(path)
         .map_err(|e| anyhow::anyhow!("load model {}: {e}", path.display()))?;
     Ok(session)
+}
+
+fn with_session<T>(path: &Path, f: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+    static SESSIONS: OnceLock<Mutex<HashMap<String, Session>>> = OnceLock::new();
+    let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = path.to_string_lossy().into_owned();
+    let mut sessions = sessions
+        .lock()
+        .map_err(|_| anyhow::anyhow!("session cache poisoned"))?;
+    if !sessions.contains_key(&key) {
+        let session = load_model(path)?;
+        sessions.insert(key.clone(), session);
+    }
+    let session = sessions.get_mut(&key).expect("session was inserted");
+    f(session)
 }
 
 fn infer_chunk(session: &mut Session, samples: &[f32]) -> Result<Vec<f32>> {
@@ -116,8 +143,7 @@ pub unsafe extern "C" fn mert_infer(
         let path = unsafe { CStr::from_ptr(model_path) }.to_str()?;
         let pcm_i16 = unsafe { std::slice::from_raw_parts(samples, n_samples) };
         let pcm = pcm_i16_to_f32(pcm_i16);
-        let mut session = load_model(Path::new(path))?;
-        infer(&mut session, &pcm)
+        with_session(Path::new(path), |session| infer(session, &pcm))
     })();
 
     match res {

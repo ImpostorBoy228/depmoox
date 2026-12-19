@@ -48,6 +48,14 @@ int main(void) {
     #ifdef GENERATE_AUDIO
     #ifdef STUPID_AI
     float* base_e = infer_s(pcm, pcm_len);
+    StupidAIResult best = stupid_ai(base_e);
+    printf("best similarity: %.6f\n", best.similarity);
+    printf("best params: L=%.6f xp=%.6f x0=%.6f h=%.6f n=%d p_exp=%.6f drive=%.6f level=%.6f hpf=%.6f lpf=%.6f\n",
+           best.L, best.xp, best.x0, best.h, best.n, best.p_exp,
+           best.drive, best.level, best.hpf, best.lpf);
+    for (int i = 0; i < 6; ++i) {
+        printf("string %d: freq=%.4f d=%.4f\n", 6 - i, best.freq[i], best.damping[i]);
+    }
     #endif
     #endif
 
