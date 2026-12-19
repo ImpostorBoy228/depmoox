@@ -177,7 +177,7 @@ StupidAIResult stupid_ai(float* be) {
     best.similarity = -2.0f;
 
     cSON_Obj* song = nullptr;
-    if (!cSON_parse(&song, "song.son")) {
+    if (!cSON_parse(&song, "target.son")) {
         return best;
     }
 
